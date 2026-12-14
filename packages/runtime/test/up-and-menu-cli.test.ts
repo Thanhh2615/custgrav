@@ -668,6 +668,7 @@ describe('interactive menu (menu.mjs)', () => {
     const scripts = [
       'packages/cli/bin.mjs',
       'packages/cli/commands/up.mjs',
+      'packages/cli/commands/update.mjs',
       'packages/cli/commands/menu.mjs',
       'packages/cli/commands/zero-patch.mjs',
       'packages/cli/commands/proxy.mjs',

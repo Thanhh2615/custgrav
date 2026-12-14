@@ -76,6 +76,7 @@ Inside **Configuration tools**, the `CustGrav` (`Thanhh2615/CustGrav · main`) c
 - **`Auto-check`:** Opt-in checkbox (**off by default**). When enabled, checks GitHub every 6 hours while **Settings → Models & Usage** is open.
 - **`Update now`:** Available only when `~/.gemini/antigravity/custgrav_install.json` (written by `custgrav up`) points to a clean local **GitHub source checkout** (`.git` present). It fetches `origin/main`, fast-forward updates, automatically runs `npm ci --ignore-scripts` whenever `package-lock.json` changed since the running build (failing cleanly with `LOCKFILE_INSTALL_FAILED` and a fallback command if installation fails), rebuilds, and spawns a detached helper script that waits for Antigravity to exit, re-applies `custgrav up --mode desktop --no-build --no-doctor` (preserving `--patch-language-server`), and relaunches only if patching exits with status `0`.
 - **npm installations:** Prebuilt npm installs have no `.git` checkout, so automatic in-place pulling is disabled and the UI directs you to upgrade with `npm i -g custgrav@latest`.
+- **If the card is gone after an Antigravity update:** run `custgrav update` in a terminal. It self-updates from the same clean checkout (or runs `npm i -g custgrav@latest` for npm installs), then re-applies the patch with `custgrav up`; use `--check` to only inspect and `--no-apply` to skip the re-apply.
 
 ## 4. Safe Host Upgrades (Windows Only)
 

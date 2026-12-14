@@ -26,6 +26,7 @@ export const HELP_TEXT = [
   '  host [args...]             Patch, check, or restore a desktop Antigravity installation',
   '  host update <check|prepare>  Inspect or prepare a desktop/IDE update safely',
   '  host clone-mac [args...]   Clone and patch a macOS .app bundle without altering the original',
+  '  update [--check] [--no-apply]  Self-update CustGrav (git checkout or npm), then re-apply the host patch',
   '  ide <check|apply|restore|status|launch>  Manage IDE host endpoint configuration',
   '  ide mcp [args...]          Register or remove the CustGrav delegation MCP server in the IDE',
   '  zero-patch <detect|status|sync-ide|launch|install|uninstall>  Opt-in zero-patch IDE fallback',
@@ -69,6 +70,7 @@ export function resolveCommand(argv, options = {}) {
   const topLevel = {
     up: 'commands/up.mjs',
     apply: 'commands/up.mjs',
+    update: 'commands/update.mjs',
     menu: 'commands/menu.mjs',
     proxy: 'commands/proxy.mjs',
     'zero-patch': 'commands/zero-patch.mjs',
