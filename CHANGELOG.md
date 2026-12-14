@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.1.6] — 2026-12-14
+
+### Changed
+- fix(patcher): support Antigravity 2.40.0 baseLsArgs httpServerPort spread
+- feat(cli): auto-open Model Manager UI on IDE/zero-patch --launch
+
+### Added
+- **`custgrav up --launch` Browser UI Auto-Open & `--no-open`:** Automatically open the browser Model Manager UI when launching Antigravity in IDE or Zero-Patch mode (`custgrav up --launch` and Quick Menu option `2`), add `--no-open` to opt out (rejecting contradictory `--open --no-open`), and align CLI help and EN/VI reference documentation.
+
+### Fixed
+- **Antigravity Desktop v2.40.0 `baseLsArgs` Compatibility (`UNSUPPORTED_RUNTIME`):** Extend `validateSharedLsArgs` (`validateBaseLsSpreads`) in `runtime-patch.mjs` to accept the optional `...(opts.httpServerPort !== undefined ? ['--http_server_port', String(opts.httpServerPort)] : [])` spread added in Antigravity `2.40.0` `dist/lsDefaults.js`, while continuing to fail closed on unrecognized, optional-chaining, or duplicate spreads.
+
 ## [2.1.5] — 2026-12-11
 
 ### Changed
