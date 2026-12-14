@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { runInNewContext } from 'node:vm';
 import { planRuntimePatch } from '../../cli/patcher/runtime-patch.mjs';
 import {
+  httpSharedLsDefaults,
+  httpSharedLsServer,
   legacySharedLsDefaults,
   legacySharedLsServer,
   sharedLsDefaults,
@@ -202,6 +204,53 @@ describe('vendor runtime adapter', () => {
     expect(result.env).toEqual({ VENDOR_ENV: 'preserved', ANTIGRAVITY_SERVER_CSRF_TOKEN: 'csrf' });
   });
 
+  // 2.40.0 adds an optional --http_server_port spread before --csrf_token in baseLsArgs.
+  it('routes the 2.40.0 httpServerPort shared-defaults layout through the proxy while preserving HTTP port args and WSL endpoints', async () => {
+    const f = serverFixture(httpSharedLsServer, httpSharedLsDefaults);
+    const local = await f.exports.startLanguageServer(60123, 'fixture-csrf', {
+      headless: true,
+      hostBridgeUrl: 'http://localhost:62000',
+      hostBridgeToken: 'fixture-bridge-token',
+    });
+    expect(f.startProxy).toHaveBeenCalledTimes(1);
+    for (const flag of ['--api_server_url', '--cloud_code_endpoint', '--inference_api_server_url']) {
+      expect(local.args.filter((arg) => arg === flag)).toHaveLength(1);
+      expect(local.args[local.args.indexOf(flag) + 1]).toBe('http://localhost:61001');
+    }
+    expect(local.args[local.args.indexOf('--https_server_port') + 1]).toBe('0');
+    expect(local.args[local.args.indexOf('--http_server_port') + 1]).toBe('60123');
+    expect(local.args).toContain('--enable_sidecars');
+    expect(local.args).toContain('--headless');
+    expect(local.args).not.toContain('--csrf_token');
+    expect(local.args.join(' ')).not.toContain('fixture-csrf');
+    expect(local.args.join(' ')).not.toContain('fixture-bridge-token');
+    expect(local.env).toEqual({
+      VENDOR_ENV: 'preserved',
+      ANTIGRAVITY_SERVER_CSRF_TOKEN: 'fixture-csrf',
+      AICODE_ENDPOINT_URL: 'http://127.0.0.1:61001',
+    });
+    expect(local.stdin).toBe('fixture-bridge-token');
+
+    f.startProxy.mockClear();
+    const remote = await f.exports.startLanguageServer(60123, 'csrf', { wsl: { distro: 'Ubuntu' } });
+    expect(f.startProxy).not.toHaveBeenCalled();
+    expect(remote.args[remote.args.indexOf('--http_server_port') + 1]).toBe('60123');
+    expect(remote.args[remote.args.indexOf('--api_server_url') + 1]).toBe('https://generativelanguage.googleapis.com');
+    expect(remote.args[remote.args.indexOf('--cloud_code_endpoint') + 1]).toBe(
+      'https://daily-cloudcode-pa.googleapis.com',
+    );
+    expect(remote.args).not.toContain('--inference_api_server_url');
+
+    const noHttpPortServer = httpSharedLsServer.replace(
+      "httpsServerPort: 0, httpServerPort: port, appDataDir: 'vendor-data'",
+      "httpsServerPort: port, appDataDir: 'vendor-data'",
+    );
+    const noHttpPortFixture = serverFixture(noHttpPortServer, httpSharedLsDefaults);
+    const noHttpPortResult = await noHttpPortFixture.exports.startLanguageServer(60123, 'csrf');
+    expect(noHttpPortResult.args).not.toContain('--http_server_port');
+    expect(noHttpPortResult.args[noHttpPortResult.args.indexOf('--https_server_port') + 1]).toBe('60123');
+  });
+
   // 2.32 and 2.33 pass the CSRF token through baseLsArgs as two plain entries (#56, #57).
   it('routes the 2.32/2.33 shared-defaults layout through the proxy once, keeping the vendor CSRF argument', async () => {
     const f = serverFixture(legacySharedLsServer, legacySharedLsDefaults);
@@ -267,6 +316,42 @@ describe('vendor runtime adapter', () => {
     ],
     ['unknown helper spread', sharedLsServer, sharedLsDefaults.replace("'--standalone'", '...otherArgs')],
     ['changed optional flag', sharedLsServer, sharedLsDefaults.replace("'--csrf_token'", "'--api_server_url'")],
+    [
+      'duplicate csrfToken spread',
+      sharedLsServer,
+      sharedLsDefaults.replace(
+        "'--standalone'",
+        "'--standalone', ...(opts.csrfToken !== undefined ? ['--csrf_token', opts.csrfToken] : [])",
+      ),
+    ],
+    [
+      'duplicate httpServerPort spread',
+      httpSharedLsServer,
+      httpSharedLsDefaults.replace(
+        "'--standalone'",
+        "'--standalone', ...(opts.httpServerPort !== undefined ? ['--http_server_port', String(opts.httpServerPort)] : [])",
+      ),
+    ],
+    [
+      'changed httpServerPort flag',
+      httpSharedLsServer,
+      httpSharedLsDefaults.replace("'--http_server_port'", "'--api_server_url'"),
+    ],
+    [
+      'non-String httpServerPort value',
+      httpSharedLsServer,
+      httpSharedLsDefaults.replace('String(opts.httpServerPort)', 'opts.httpServerPort'),
+    ],
+    [
+      'mismatched httpServerPort argument',
+      httpSharedLsServer,
+      httpSharedLsDefaults.replace('String(opts.httpServerPort)', 'String(opts.csrfToken)'),
+    ],
+    [
+      'optional-chaining httpServerPort spread',
+      httpSharedLsServer,
+      httpSharedLsDefaults.replace('opts.httpServerPort !== undefined', 'opts?.httpServerPort !== undefined'),
+    ],
     ['missing endpoint', sharedLsServer, sharedLsDefaults.replace("'--cloud_code_endpoint'", "'--renamed'")],
     [
       'duplicate endpoint',
