@@ -15,6 +15,7 @@ import {
 const tempDirs: string[] = [];
 const HEAD = '1'.repeat(40);
 const TARGET = '2'.repeat(40);
+const RELEASE_TARBALL_URL = 'https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz';
 
 type ExecCall = { command: string; args: string[]; capture?: boolean };
 type ExecResult = { status: number; stdout: string; stderr: string };
@@ -31,6 +32,15 @@ function writeBuildManifest(rootDir: string): void {
   const distDir = path.join(rootDir, 'packages', 'runtime', 'dist');
   fs.mkdirSync(distDir, { recursive: true });
   fs.writeFileSync(path.join(distDir, 'manifest.json'), '{}');
+}
+
+function makeGlobalInstall(version = '2.2.0'): string {
+  const globalRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'custgrav-global-'));
+  tempDirs.push(globalRoot);
+  const installRoot = path.join(globalRoot, 'custgrav');
+  fs.mkdirSync(installRoot, { recursive: true });
+  fs.writeFileSync(path.join(installRoot, 'package.json'), JSON.stringify({ name: 'custgrav', version }));
+  return globalRoot;
 }
 
 function scriptedExec(handler: (call: ExecCall) => Partial<ExecResult> | undefined) {
@@ -112,23 +122,30 @@ describe('custgrav update source detection', () => {
 });
 
 describe('custgrav update workflows', () => {
-  it('updates npm installs through cmd and re-applies the host patch', async () => {
+  it('installs the release tarball through cmd and re-applies the host patch', async () => {
     const root = makeRoot();
-    const exec = vi.fn(() => ({ status: 0, stdout: '', stderr: '' }));
+    const globalRoot = makeGlobalInstall();
+    const exec = scriptedExec((call) =>
+      call.args.join(' ').includes('root -g') ? { stdout: `${globalRoot}\n` } : undefined,
+    );
     const apply = vi.fn(() => ({ status: 0 }));
     const log = vi.fn();
 
     const report = await runUpdateCommand({}, { rootDir: root, platform: 'win32', exec, apply, log });
 
     expect(report).toEqual({ ok: true, mode: 'npm', updated: true, applied: true });
-    expect(exec).toHaveBeenCalledTimes(1);
-    expect(exec.mock.calls[0][0].args).toEqual(['/d', '/s', '/c', 'npm i -g custgrav@latest']);
-    expect(apply).toHaveBeenCalledTimes(1);
+    expect(exec).toHaveBeenCalledTimes(2);
+    expect(exec.mock.calls[0][0].args).toEqual(['/d', '/s', '/c', `npm i -g ${RELEASE_TARBALL_URL}`]);
+    expect(exec.mock.calls[1][0].args).toEqual(['/d', '/s', '/c', 'npm root -g']);
+    expect(apply).toHaveBeenCalledWith(path.join(globalRoot, 'custgrav'));
   });
 
   it('skips the host re-apply with --no-apply', async () => {
     const root = makeRoot();
-    const exec = vi.fn(() => ({ status: 0, stdout: '', stderr: '' }));
+    const globalRoot = makeGlobalInstall();
+    const exec = scriptedExec((call) =>
+      call.args.join(' ').includes('root -g') ? { stdout: `${globalRoot}\n` } : undefined,
+    );
     const apply = vi.fn(() => ({ status: 0 }));
 
     const report = await runUpdateCommand(
@@ -137,7 +154,7 @@ describe('custgrav update workflows', () => {
     );
 
     expect(report).toMatchObject({ ok: true, mode: 'npm', updated: true, applied: false });
-    expect(exec.mock.calls[0][0]).toMatchObject({ command: 'npm', args: ['i', '-g', 'custgrav@latest'] });
+    expect(exec.mock.calls[0][0]).toMatchObject({ command: 'npm', args: ['i', '-g', RELEASE_TARBALL_URL] });
     expect(apply).not.toHaveBeenCalled();
   });
 
@@ -220,16 +237,27 @@ describe('custgrav update workflows', () => {
 
   it('reports check results without applying', async () => {
     const npmRoot = makeRoot();
-    const npmExec = scriptedExec((call) =>
-      call.args.join(' ').includes('npm view custgrav version') ? { stdout: '2.2.0\n' } : undefined,
-    );
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ tag_name: 'v2.2.0' }),
+    }));
     const apply = vi.fn(() => ({ status: 0 }));
 
     const npmReport = await runUpdateCommand(
       { check: true },
-      { rootDir: npmRoot, platform: 'win32', exec: npmExec, apply, log: vi.fn() },
+      {
+        rootDir: npmRoot,
+        platform: 'win32',
+        exec: scriptedExec(() => undefined),
+        apply,
+        log: vi.fn(),
+        fetch: fetchMock,
+      },
     );
     expect(npmReport).toMatchObject({ check: true, mode: 'npm', current: '2.1.6', latest: '2.2.0', upToDate: false });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/releases/latest');
     expect(apply).not.toHaveBeenCalled();
 
     const checkoutRoot = makeRoot({ git: true });
@@ -257,9 +285,21 @@ describe('custgrav update workflows', () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
+  it('fails the check when the release lookup is unavailable', async () => {
+    const root = makeRoot();
+    const fetchMock = vi.fn(async () => ({ ok: false, status: 403, json: async () => ({}) }));
+
+    await expect(
+      runUpdateCommand({ check: true }, { rootDir: root, fetch: fetchMock, log: vi.fn() }),
+    ).rejects.toThrow(/CHECK_FAILED/);
+  });
+
   it('fails when the host re-apply fails', async () => {
     const root = makeRoot();
-    const exec = vi.fn(() => ({ status: 0, stdout: '', stderr: '' }));
+    const globalRoot = makeGlobalInstall();
+    const exec = scriptedExec((call) =>
+      call.args.join(' ').includes('root -g') ? { stdout: `${globalRoot}\n` } : undefined,
+    );
     const apply = vi.fn(() => ({ status: 1 }));
 
     await expect(
@@ -272,7 +312,7 @@ describe('custgrav update summary', () => {
   it('formats check and update outcomes', () => {
     expect(
       formatUpdateSummary({ check: true, mode: 'npm', current: '2.1.6', latest: '2.2.0', upToDate: false }),
-    ).toBe('CustGrav update available (npm): 2.1.6 -> 2.2.0.');
+    ).toBe('CustGrav update available (release tarball): 2.1.6 -> 2.2.0.');
     expect(formatUpdateSummary({ check: true, mode: 'checkout', current: 'aaaaaaa', latest: 'bbbbbbb', upToDate: true })).toBe(
       'CustGrav is up to date (git checkout): aaaaaaa.',
     );

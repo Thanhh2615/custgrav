@@ -945,7 +945,7 @@ describe('LOW #7: prototype pollution, PowerShell quoting, GCM authTagLength, co
     expect(() => resolveCodexExecutable({ env: { PATH: '' }, platform: 'win32' })).not.toThrow(/in v1/i);
   });
 
-  it('handles deterministic empty build-info commit and suggests npm i -g custgrav@latest without .git', async () => {
+  it('handles deterministic empty build-info commit and suggests the release tarball command without .git', async () => {
     const npmRoot = makeTempDir('custgrav-npm-install-');
     const dataDir = makeTempDir('custgrav-data-dir-');
     const currentPkgVersion = (JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8')) as { version: string }).version;
@@ -955,7 +955,7 @@ describe('LOW #7: prototype pollution, PowerShell quoting, GCM authTagLength, co
     expect(inspection).toMatchObject({
       canAutoUpdate: false,
       mode: 'manual',
-      updateCommand: 'npm i -g custgrav@latest',
+      updateCommand: 'npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz',
     });
 
     const server = http.createServer((_req, res) => {
@@ -988,7 +988,7 @@ describe('LOW #7: prototype pollution, PowerShell quoting, GCM authTagLength, co
       latestCommit: 'abcdef1',
       upToDate: false,
       compareUrl: 'https://github.com/Thanhh2615/CustGrav/commits/main',
-      updateCommand: 'npm i -g custgrav@latest',
+      updateCommand: 'npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz',
     });
 
     // When HEAD === origin/main and upstreamBaseCommit is empty (deterministic build), reports up-to-date

@@ -23,7 +23,7 @@
     },
     {
       "path": "catalog/model-management.js",
-      "sha256": "0c0ca21b79ae026f9a7084f558d9a1583be6cb362d6aff8c269f6eb7c2160720"
+      "sha256": "a8fcd917cfc93e0943d8658e6584cb87496c23a14c86cd2645f0a7108314eb65"
     },
     {
       "path": "catalog/providers.js",
@@ -275,7 +275,7 @@
     },
     {
       "path": "overlay.js",
-      "sha256": "7cab9303814c55026fdaf3d7d8d18d4a43388d2bf0585ea1217b60290628ae5a"
+      "sha256": "dbf8cf26a4f83e1593bee65b3b8d31f1aa68382e5850b91a6ac1ee8a0b35be78"
     },
     {
       "path": "vault/crypto-store.js",

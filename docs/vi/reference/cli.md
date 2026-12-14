@@ -2,7 +2,7 @@
 
 [English](../../reference/cli.md) · **Tiếng Việt** · [Trang chủ tài liệu](../index.md)
 
-Tệp thực thi thống nhất `custgrav` nằm tại `packages/cli/bin.mjs` (đăng ký dưới `"bin": { "custgrav": "packages/cli/bin.mjs" }` trong `package.json` gốc). Cài toàn cục bằng `npm i -g custgrav`, chạy nhanh qua `npx custgrav`, hoặc liên kết từ mã nguồn bằng `npm link --ignore-scripts`.
+Tệp thực thi thống nhất `custgrav` nằm tại `packages/cli/bin.mjs` (đăng ký dưới `"bin": { "custgrav": "packages/cli/bin.mjs" }` trong `package.json` gốc). Cài toàn cục bằng `npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz`, chạy bằng lệnh `custgrav`, hoặc liên kết từ mã nguồn bằng `npm link --ignore-scripts`.
 
 ## Cú pháp chung
 
@@ -10,8 +10,8 @@ Tệp thực thi thống nhất `custgrav` nằm tại `packages/cli/bin.mjs` (�
 custgrav                       # Mở menu chọn số tương tác trong terminal (hoặc in help ở non-TTY)
 custgrav up [options]          # 1 lệnh nạp cấu hình host, restart proxy & doctor (kèm kiểm tra build trong mã nguồn)
 custgrav <command> [args...]
-# hoặc không cần cài toàn cục / npm link:
-npx custgrav <command> [args...]
+# hoặc không cần cài toàn cục / npm link lâu dài:
+npx --yes --package https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz custgrav <command> [args...]
 node packages/cli/bin.mjs <command> [args...]
 ```
 
@@ -29,8 +29,7 @@ Tùy chọn toàn cục (mọi subcommand đều hỗ trợ `-h` / `--help` nh�
 | `custgrav host [args...]` | `commands/host.mjs` | Patch, kiểm tra hoặc khôi phục `app.asar` desktop. Cờ: `--check`, `--restore`, `--resources <path>`, `--patch-language-server`, `--help`. |
 | `custgrav host update <check\|prepare> --resources <path>` | `patcher/update-preflight.mjs` | **Chỉ Windows** — kiểm tra/chuẩn bị an toàn trước khi cập nhật vendor (`PROCESS_CHECK_UNAVAILABLE` trên macOS/Linux). **Bắt buộc `--resources <path>`.** Cờ: `--resources <path>`, `--settings <path>`, `--data-dir <path>`, `--json`, `--help`. |
 | `custgrav host clone-mac [args...]` | `patcher/macos-clone.mjs` | Nhân bản, patch và tự động ký ad-hoc lại bundle `.app` trên macOS mà không sửa bản gốc. Cờ: `--source <app>`, `--target <app>`, `--help`. |
-| `custgrav update [--check] [--no-apply]` | `commands/update.mjs` | Tự cập nhật CustGrav và khôi phục bản patch bị mất sau khi Antigravity cập nhật. Xác thực rồi fast-forward bản checkout (`git fetch` + `git merge --ff-only`, `npm ci` khi lockfile đổi, build lại) hoặc chạy `npm i -g custgrav@latest`, sau đó tự nạp lại bằng `custgrav up` trừ khi có `--no-apply`. `--check` chỉ báo có bản mới hay không. |
-| `custgrav update [--check] [--no-apply]` | `commands/update.mjs` | Tự cập nhật CustGrav và khôi phục patch host bị mất sau khi Antigravity cập nhật. Xác thực rồi fast-forward bản checkout (`git fetch` + `git merge --ff-only`, `npm ci` khi lockfile đổi, build lại) hoặc chạy `npm i -g custgrav@latest`, sau đó nạp lại bằng `custgrav up` trừ khi có `--no-apply`. `--check` chỉ báo có bản cập nhật hay không. |
+| `custgrav update [--check] [--no-apply]` | `commands/update.mjs` | Tự cập nhật CustGrav và khôi phục patch host bị mất sau khi Antigravity cập nhật. Xác thực rồi fast-forward bản checkout (`git fetch` + `git merge --ff-only`, `npm ci` khi lockfile đổi, build lại) hoặc chạy `npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz`, sau đó nạp lại bằng `custgrav up` trừ khi có `--no-apply`. `--check` chỉ báo có bản cập nhật hay không. |
 | `custgrav ide <check\|apply\|restore\|status\|launch>` | `commands/ide.mjs` | Quản lý cấu hình endpoint & biến môi trường launcher cho IDE (`CLOUD_CODE_URL`, `AICODE_ENDPOINT_URL`). Cờ: `--resources`, `--executable`, `--settings`, `--settings-only`, `--data-dir`, `--proxy-url`, `--port`, `--allow-unverified-commit`, `--help`. |
 | `custgrav ide mcp <apply\|status\|restore>` | `commands/ide-mcp.mjs` | Đăng ký, kiểm tra hoặc gỡ stdio MCP server ủy quyền (`packages/cli/mcp/delegation.mjs`) dưới khóa **`"custom-models"`** trong `mcp_config.json` của IDE. Cờ: `--config <path>`, `--data-dir <path>`, `--help`. |
 | `custgrav zero-patch <detect\|status\|sync-ide\|launch\|install\|uninstall>` | `commands/zero-patch.mjs` | Chế độ IDE Zero-Patch opt-in không sửa tệp nhị phân/JS của IDE (`status` theo kiểu fail-closed; ẩn `#token=` trừ khi có `--show-token`). Cờ: `--settings`, `--executable`, `--data-dir`, `--port`, `--model-url`, `--no-model-url`, `--show-token`, `--dry-run`, `--json`, `--keep-proxy`, `--help`. |

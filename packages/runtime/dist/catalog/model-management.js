@@ -307,7 +307,7 @@ const UPSTREAM_BRANCH = 'main';
 const UPSTREAM_COMMIT_API_URL = `https://api.github.com/repos/${UPSTREAM_REPO}/commits/${UPSTREAM_BRANCH}`;
 const UPSTREAM_REPO_URL = `https://github.com/${UPSTREAM_REPO}`;
 const MANUAL_UPDATE_COMMAND = 'git pull --ff-only && npm run build && custgrav up';
-const NPM_UPDATE_COMMAND = 'npm i -g custgrav@latest';
+const PACKAGE_UPDATE_COMMAND = 'npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz';
 const MANUAL_LOCKFILE_POST_PULL_COMMAND = 'npm ci --ignore-scripts && npm run build && custgrav up';
 const INSTALL_METADATA_FILENAME = 'custgrav_install.json';
 const MAX_RELEASE_NOTES_CHARS = 600;
@@ -534,8 +534,8 @@ function inspectLocalCheckout(dataDir, hostMode, packageCandidates) {
             return {
                 canAutoUpdate: false,
                 mode: 'manual',
-                reason: `Installed from npm (no .git checkout detected). Update with "${NPM_UPDATE_COMMAND}".`,
-                updateCommand: NPM_UPDATE_COMMAND,
+                reason: `Installed as a package (no .git checkout detected). Update with "${PACKAGE_UPDATE_COMMAND}".`,
+                updateCommand: PACKAGE_UPDATE_COMMAND,
             };
         }
         return {

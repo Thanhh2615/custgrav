@@ -6,7 +6,7 @@ Use **Standalone IDE Mode** when running an Antigravity IDE / VS Code-based host
 
 ## Fast Path (One Command)
 
-Once `custgrav` is installed (`npm i -g custgrav`) or linked from source (`npm link --ignore-scripts`), apply or reload everything in one step:
+Once `custgrav` is installed (`npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz`) or linked from source (`npm link --ignore-scripts`), apply or reload everything in one step:
 
 ```bash
 custgrav up

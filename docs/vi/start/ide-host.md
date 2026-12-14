@@ -6,7 +6,7 @@ Sử dụng **chế độ IDE độc lập** khi chạy host Antigravity IDE / n
 
 ## Thao tác nhanh (1 lệnh duy nhất)
 
-Sau khi đã cài `custgrav` (`npm i -g custgrav`) hoặc liên kết từ mã nguồn (`npm link --ignore-scripts`), bạn có thể áp dụng hoặc nạp lại toàn bộ hệ thống bằng 1 lệnh:
+Sau khi đã cài `custgrav` (`npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz`) hoặc liên kết từ mã nguồn (`npm link --ignore-scripts`), bạn có thể áp dụng hoặc nạp lại toàn bộ hệ thống bằng 1 lệnh:
 
 ```bash
 custgrav up

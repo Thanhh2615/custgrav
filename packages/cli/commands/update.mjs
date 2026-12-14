@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** Self-update CustGrav and re-apply the host patch when the in-app updater is unavailable. */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -11,6 +12,9 @@ const ROOT = path.resolve(CLI_DIR, '..', '..', '..');
 const BIN_PATH = path.resolve(CLI_DIR, '..', 'bin.mjs');
 const UPSTREAM_BRANCH = 'main';
 const UPSTREAM_REPO_URL = 'https://github.com/Thanhh2615/CustGrav';
+const RELEASES_LATEST_API_URL = 'https://api.github.com/repos/Thanhh2615/custgrav/releases/latest';
+const RELEASE_TARBALL_URL = 'https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz';
+const RELEASE_INSTALL_COMMAND = `npm i -g ${RELEASE_TARBALL_URL}`;
 const GIT_SHA_RE = /^[a-f0-9]{7,40}$/i;
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
@@ -25,7 +29,7 @@ export const UPDATE_HELP_TEXT = [
   '  --no-apply  Update CustGrav but skip re-applying it to Antigravity',
   '  -h, --help  Show this help message',
   '',
-  'Updates from the git checkout when one is detected, otherwise from npm.',
+  'Updates from the git checkout when one is detected, otherwise installs the latest GitHub release tarball.',
   'After updating, runs "custgrav up" so a patch lost to an Antigravity update is restored.',
 ].join('\n');
 
@@ -151,16 +155,36 @@ export function inspectUpdateSource(rootDir = ROOT, exec = defaultExec) {
   };
 }
 
-function checkNpm(source, platform, exec) {
-  const result = runNpm(['view', 'custgrav', 'version'], source.rootDir, platform, exec, 60_000, true);
-  if (result.status !== 0) {
-    requireOk(result, 'npm view custgrav version');
+async function fetchLatestReleaseVersion(fetchImpl) {
+  const fetcher = fetchImpl || globalThis.fetch;
+  if (typeof fetcher !== 'function') {
+    fail('CHECK_FAILED', 'No fetch implementation is available to query GitHub releases.');
   }
-  const latest = result.stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .find((line) => SEMVER_RE.test(line));
-  if (!latest) fail('CHECK_FAILED', 'npm returned an unexpected version response.');
+  let response;
+  try {
+    response = await fetcher(RELEASES_LATEST_API_URL, {
+      headers: { 'User-Agent': 'custgrav-update', Accept: 'application/vnd.github+json' },
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch (error) {
+    fail('CHECK_FAILED', `GitHub release lookup failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!response || !response.ok) {
+    fail('CHECK_FAILED', `GitHub release lookup failed with HTTP ${response ? response.status : 'unknown'}.`);
+  }
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    fail('CHECK_FAILED', 'GitHub returned an unreadable release response.');
+  }
+  const tag = body && typeof body.tag_name === 'string' ? body.tag_name.trim().replace(/^v/i, '') : '';
+  if (!SEMVER_RE.test(tag)) fail('CHECK_FAILED', 'GitHub did not return a valid release tag.');
+  return tag;
+}
+
+async function checkNpm(source, deps) {
+  const latest = await fetchLatestReleaseVersion(deps.fetch);
   return { mode: 'npm', current: source.version, latest, upToDate: source.version === latest };
 }
 
@@ -172,8 +196,18 @@ function checkCheckout(source, exec) {
     timeout: 120_000,
   });
   requireOk(fetch, 'git fetch');
-  const head = exec({ command: 'git', args: ['-C', source.rootDir, 'rev-parse', 'HEAD'], capture: true, timeout: 15_000 });
-  const target = exec({ command: 'git', args: ['-C', source.rootDir, 'rev-parse', 'FETCH_HEAD'], capture: true, timeout: 15_000 });
+  const head = exec({
+    command: 'git',
+    args: ['-C', source.rootDir, 'rev-parse', 'HEAD'],
+    capture: true,
+    timeout: 15_000,
+  });
+  const target = exec({
+    command: 'git',
+    args: ['-C', source.rootDir, 'rev-parse', 'FETCH_HEAD'],
+    capture: true,
+    timeout: 15_000,
+  });
   requireOk(head, 'git rev-parse HEAD');
   requireOk(target, 'git rev-parse FETCH_HEAD');
   const headFull = head.stdout.trim();
@@ -205,7 +239,12 @@ function updateCheckout(source, platform, exec, log) {
   });
   requireOk(fetch, 'git fetch');
   const head = exec({ command: 'git', args: ['-C', rootDir, 'rev-parse', 'HEAD'], capture: true, timeout: 15_000 });
-  const target = exec({ command: 'git', args: ['-C', rootDir, 'rev-parse', 'FETCH_HEAD'], capture: true, timeout: 15_000 });
+  const target = exec({
+    command: 'git',
+    args: ['-C', rootDir, 'rev-parse', 'FETCH_HEAD'],
+    capture: true,
+    timeout: 15_000,
+  });
   requireOk(head, 'git rev-parse HEAD');
   requireOk(target, 'git rev-parse FETCH_HEAD');
   const headFull = head.stdout.trim();
@@ -217,7 +256,12 @@ function updateCheckout(source, platform, exec, log) {
     log(`Already up to date (${headFull.slice(0, 7)}).`);
     return false;
   }
-  const status = exec({ command: 'git', args: ['-C', rootDir, 'status', '--porcelain'], capture: true, timeout: 15_000 });
+  const status = exec({
+    command: 'git',
+    args: ['-C', rootDir, 'status', '--porcelain'],
+    capture: true,
+    timeout: 15_000,
+  });
   requireOk(status, 'git status');
   if (status.stdout.trim()) {
     fail('DIRTY_CHECKOUT', `Uncommitted changes in ${rootDir}. Commit or stash them, then retry.`);
@@ -244,10 +288,26 @@ function updateCheckout(source, platform, exec, log) {
   return true;
 }
 
-function updateNpm(source, platform, exec, log) {
-  log('[1/2] Updating CustGrav from npm...');
-  requireOk(runNpm(['i', '-g', 'custgrav@latest'], source.rootDir, platform, exec, 600_000), 'npm i -g custgrav@latest');
-  return true;
+function resolveGlobalInstall(platform, exec) {
+  const rootResult = runNpm(['root', '-g'], ROOT, platform, exec, 60_000, true);
+  requireOk(rootResult, 'npm root -g');
+  const globalRoot = rootResult.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean);
+  if (!globalRoot) fail('UPDATE_FAILED', 'Could not resolve the global npm install root.');
+  const installRoot = path.join(globalRoot, 'custgrav');
+  const pkg = readJson(path.join(installRoot, 'package.json'));
+  if (!pkg || pkg.name !== 'custgrav') {
+    fail('UPDATE_FAILED', `Global install at ${installRoot} is not a CustGrav package.`);
+  }
+  return installRoot;
+}
+
+async function updateNpm(platform, exec, log) {
+  log('[1/2] Installing the latest CustGrav release tarball...');
+  requireOk(runNpm(['i', '-g', RELEASE_TARBALL_URL], os.tmpdir(), platform, exec, 600_000), RELEASE_INSTALL_COMMAND);
+  return resolveGlobalInstall(platform, exec);
 }
 
 function defaultApply(rootDir = ROOT) {
@@ -264,22 +324,28 @@ export async function runUpdateCommand(options = {}, deps = {}) {
   const rootDir = options.rootDir || deps.rootDir || ROOT;
   const platform = deps.platform || process.platform;
   const exec = deps.exec || defaultExec;
-  const apply = deps.apply || (() => defaultApply(rootDir));
+  const apply = deps.apply || ((dir = rootDir) => defaultApply(dir));
   const log = deps.log || ((line) => console.log(line));
   const source = inspectUpdateSource(rootDir, exec);
   if (source.mode === 'invalid') fail('UNSUPPORTED_INSTALL', source.reason);
   if (options.check) {
-    const status = source.mode === 'checkout' ? checkCheckout(source, exec) : checkNpm(source, platform, exec);
+    const status = source.mode === 'checkout' ? checkCheckout(source, exec) : await checkNpm(source, deps);
     return { ok: true, check: true, ...status };
   }
-  const updated =
-    source.mode === 'checkout' ? updateCheckout(source, platform, exec, log) : updateNpm(source, platform, exec, log);
+  let updated;
+  let applyRoot = rootDir;
+  if (source.mode === 'checkout') {
+    updated = updateCheckout(source, platform, exec, log);
+  } else {
+    applyRoot = await updateNpm(platform, exec, log);
+    updated = true;
+  }
   if (options.apply === false) {
     log('Skipping host re-apply (--no-apply). Run "custgrav up" when ready to apply.');
     return { ok: true, mode: source.mode, updated, applied: false };
   }
   log('[2/2] Re-applying CustGrav to Antigravity...');
-  const applied = apply();
+  const applied = apply(applyRoot);
   if (applied.status !== 0) {
     fail('APPLY_FAILED', 'Host re-apply failed. Close Antigravity, then run "custgrav up" to retry.');
   }
@@ -288,7 +354,7 @@ export async function runUpdateCommand(options = {}, deps = {}) {
 
 export function formatUpdateSummary(report) {
   if (report.check) {
-    const scope = report.mode === 'checkout' ? 'git checkout' : 'npm';
+    const scope = report.mode === 'checkout' ? 'git checkout' : 'release tarball';
     return report.upToDate
       ? `CustGrav is up to date (${scope}): ${report.current}.`
       : `CustGrav update available (${scope}): ${report.current} -> ${report.latest}.`;

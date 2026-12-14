@@ -2,7 +2,7 @@
 
 **English** · [Tiếng Việt](../vi/reference/cli.md) · [Docs Home](../index.md)
 
-The unified `custgrav` binary lives at `packages/cli/bin.mjs` (registered under `"bin": { "custgrav": "packages/cli/bin.mjs" }` in root `package.json`). Install globally via `npm i -g custgrav`, invoke via `npx custgrav`, or link from a source checkout via `npm link --ignore-scripts`.
+The unified `custgrav` binary lives at `packages/cli/bin.mjs` (registered under `"bin": { "custgrav": "packages/cli/bin.mjs" }` in root `package.json`). Install globally via `npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz`, invoke it as `custgrav`, or link from a source checkout via `npm link --ignore-scripts`.
 
 ## Usage
 
@@ -10,8 +10,8 @@ The unified `custgrav` binary lives at `packages/cli/bin.mjs` (registered under 
 custgrav                       # Open interactive numbered menu in a terminal (help in non-TTY)
 custgrav up [options]          # One-command host apply, proxy reload & doctor (plus build check in source)
 custgrav <command> [args...]
-# or without global install / npm link:
-npx custgrav <command> [args...]
+# or without a permanent global install / npm link:
+npx --yes --package https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz custgrav <command> [args...]
 node packages/cli/bin.mjs <command> [args...]
 ```
 
@@ -29,7 +29,7 @@ Global options (every subcommand also accepts `-h` / `--help` and exits with cod
 | `custgrav host [args...]` | `commands/host.mjs` | Patch, check, or restore desktop `app.asar`. Flags: `--check`, `--restore`, `--resources <path>`, `--patch-language-server`, `--help`. |
 | `custgrav host update <check\|prepare> --resources <path>` | `patcher/update-preflight.mjs` | **Windows-only** preflight check/prepare before a vendor update (`PROCESS_CHECK_UNAVAILABLE` on macOS/Linux). **`--resources <path>` is required.** Flags: `--resources <path>`, `--settings <path>`, `--data-dir <path>`, `--json`, `--help`. |
 | `custgrav host clone-mac [args...]` | `patcher/macos-clone.mjs` | Clone, patch, and ad-hoc re-sign a macOS `.app` bundle without altering the original. Flags: `--source <app>`, `--target <app>`, `--help`. |
-| `custgrav update [--check] [--no-apply]` | `commands/update.mjs` | Self-update CustGrav and restore a host patch lost to an Antigravity update. Validates and fast-forwards a source checkout (`git fetch` + `git merge --ff-only`, lockfile-aware `npm ci`, rebuild) or runs `npm i -g custgrav@latest`, then re-applies via `custgrav up` unless `--no-apply`. `--check` only reports whether an update is available. |
+| `custgrav update [--check] [--no-apply]` | `commands/update.mjs` | Self-update CustGrav and restore a host patch lost to an Antigravity update. Validates and fast-forwards a source checkout (`git fetch` + `git merge --ff-only`, lockfile-aware `npm ci`, rebuild) or runs `npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz`, then re-applies via `custgrav up` unless `--no-apply`. `--check` only reports whether an update is available. |
 | `custgrav ide <check\|apply\|restore\|status\|launch>` | `commands/ide.mjs` | Manage standalone IDE host endpoint settings & launcher env (`CLOUD_CODE_URL`, `AICODE_ENDPOINT_URL`). Flags: `--resources`, `--executable`, `--settings`, `--settings-only`, `--data-dir`, `--proxy-url`, `--port`, `--allow-unverified-commit`, `--help`. |
 | `custgrav ide mcp <apply\|status\|restore>` | `commands/ide-mcp.mjs` | Register, inspect, or remove the delegation stdio MCP server (`packages/cli/mcp/delegation.mjs`) under key **`"custom-models"`** in IDE `mcp_config.json`. Flags: `--config <path>`, `--data-dir <path>`, `--help`. |
 | `custgrav zero-patch <detect\|status\|sync-ide\|launch\|install\|uninstall>` | `commands/zero-patch.mjs` | Opt-in zero-patch IDE fallback without modifying IDE binary/JS files (`status` is fail-closed; omits raw `#token=` unless `--show-token`). Flags: `--settings`, `--executable`, `--data-dir`, `--port`, `--model-url`, `--no-model-url`, `--show-token`, `--dry-run`, `--json`, `--keep-proxy`, `--help`. |

@@ -386,8 +386,14 @@ jobs:
           }
 
           const tgzPath = path.join(outDir, packed.filename);
+          const stableTgzPath = path.join(outDir, 'custgrav.tgz');
+          fs.copyFileSync(tgzPath, stableTgzPath);
           const digest = crypto.createHash('sha256').update(fs.readFileSync(tgzPath)).digest('hex');
-          fs.writeFileSync(path.join(outDir, 'SHA256SUMS.txt'), `${digest}  ${packed.filename}\n`, 'utf8');
+          fs.writeFileSync(
+            path.join(outDir, 'SHA256SUMS.txt'),
+            `${digest}  ${packed.filename}\n${digest}  custgrav.tgz\n`,
+            'utf8',
+          );
 
           const smokeDir = path.join(outDir, 'smoke');
           fs.mkdirSync(smokeDir, { recursive: true });
@@ -400,7 +406,7 @@ jobs:
           }
           fs.rmSync(smokeDir, { recursive: true, force: true });
 
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `tgz_name=${packed.filename}\ntgz_path=${tgzPath}\nchecksum_path=${path.join(outDir, 'SHA256SUMS.txt')}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `tgz_name=${packed.filename}\ntgz_path=${tgzPath}\nstable_tgz_path=${stableTgzPath}\nchecksum_path=${path.join(outDir, 'SHA256SUMS.txt')}\n`);
           console.log(`PASS: ${packed.filename} sha256=${digest}`);
           EOF
       - name: Extract release notes from CHANGELOG.md
@@ -433,14 +439,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ steps.version.outputs.expected_tag }}
           TGZ_PATH: ${{ steps.pack.outputs.tgz_path }}
+          STABLE_TGZ_PATH: ${{ steps.pack.outputs.stable_tgz_path }}
           CHECKSUM_PATH: ${{ steps.pack.outputs.checksum_path }}
         run: |
           notes_file="${RUNNER_TEMP}/custgrav-release/notes.md"
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             echo "GitHub release ${TAG_NAME} already exists; uploading assets with --clobber."
-            gh release upload "$TAG_NAME" "$TGZ_PATH" "$CHECKSUM_PATH" --clobber
+            gh release upload "$TAG_NAME" "$TGZ_PATH" "$STABLE_TGZ_PATH" "$CHECKSUM_PATH" --clobber
           else
-            gh release create "$TAG_NAME" "$TGZ_PATH" "$CHECKSUM_PATH" \
+            gh release create "$TAG_NAME" "$TGZ_PATH" "$STABLE_TGZ_PATH" "$CHECKSUM_PATH" \
               --title "CustGrav ${TAG_NAME}" \
               --notes-file "$notes_file" \
               --verify-tag

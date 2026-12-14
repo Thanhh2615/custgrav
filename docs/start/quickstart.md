@@ -16,13 +16,13 @@ Verify your Node version first:
 node -v
 ```
 
-## Option A: Install from npm (Recommended)
+## Option A: Install from the release tarball (Recommended)
 
 `custgrav` ships as a **single self-contained npm package** with prebuilt runtime (`packages/runtime/dist/` + SHA-256 `manifest.json`) and hub (`packages/hub/dist/` with vendored ESM `@custgrav/kernel`) artifacts:
 
 ```bash
 # Install globally
-npm i -g custgrav
+npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz
 custgrav --version
 
 # Auto-detect your Antigravity host, apply config, reload proxy, and summarize doctor checks
@@ -32,13 +32,13 @@ custgrav up
 custgrav menu
 ```
 
-To try CustGrav without installing globally:
+To try CustGrav without a permanent global install:
 
 ```bash
-npx custgrav
+npx --yes --package https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz custgrav
 ```
 
-> **Prebuilt package note:** Inside an npm-installed package, `custgrav up` skips source mtime rebuild checks and rejects `--build` with `PREBUILT_PACKAGE`. To upgrade later, run `npm i -g custgrav@latest`.
+> **Prebuilt package note:** Inside an installed package, `custgrav up` skips source mtime rebuild checks and rejects `--build` with `PREBUILT_PACKAGE`. To upgrade later, run `npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz`.
 
 ## Option B: Install from Source
 

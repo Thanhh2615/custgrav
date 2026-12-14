@@ -54,19 +54,20 @@ flowchart LR
 
 Yêu cầu **Node.js `>= 22.13.0`**.
 
-### Cách A: Cài đặt từ npm (Khuyến nghị)
+### Cách A: Cài đặt từ tarball bản phát hành (Khuyến nghị)
 
 ```bash
 # Cài toàn cục dưới dạng một gói tự chứa duy nhất
-npm i -g custgrav
+npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz
 
 # Tự nhận diện host Antigravity, nạp cấu hình, khởi động lại proxy và chạy chẩn đoán
 custgrav up
 
 # Hoặc mở menu chọn số tương tác bất kỳ lúc nào trong terminal
 custgrav menu
-# (hoặc chạy nhanh không cần cài toàn cục qua `npx custgrav`)
-npx custgrav
+
+# Hoặc chạy nhanh không cần cài toàn cục lâu dài
+npx --yes --package https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz custgrav
 ```
 
 ### Cách B: Cài đặt từ mã nguồn

@@ -179,7 +179,7 @@ describe('custgrav up orchestration', () => {
 
     await expect(
       runUpCommand({ rootDir: installedRoot, dist: installedDist, forceBuild: true, mode: 'desktop' }),
-    ).rejects.toThrow(/PREBUILT_PACKAGE.*npm i -g custgrav@latest/);
+    ).rejects.toThrow(/PREBUILT_PACKAGE.*releases\/latest\/download\/custgrav\.tgz/);
 
     const dry = await runUpCommand(
       { rootDir: installedRoot, dist: installedDist, mode: 'desktop', dryRun: true },

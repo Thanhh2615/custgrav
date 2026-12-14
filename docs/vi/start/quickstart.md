@@ -16,13 +16,13 @@ Kiểm tra phiên bản Node trước khi bắt đầu:
 node -v
 ```
 
-## Cách A: Cài đặt từ npm (Khuyến nghị)
+## Cách A: Cài đặt từ tarball bản phát hành (Khuyến nghị)
 
 `custgrav` được đóng gói thành **một gói npm tự chứa duy nhất** gồm sẵn sản phẩm runtime (`packages/runtime/dist/` + `manifest.json` SHA-256) và hub (`packages/hub/dist/` đã vendor ESM `@custgrav/kernel`):
 
 ```bash
 # Cài đặt toàn cục
-npm i -g custgrav
+npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz
 custgrav --version
 
 # Tự nhận diện host Antigravity, nạp cấu hình, khởi động lại proxy và tóm tắt kết quả doctor
@@ -32,13 +32,13 @@ custgrav up
 custgrav menu
 ```
 
-Chạy nhanh không cần cài toàn cục:
+Chạy nhanh không cần cài toàn cục lâu dài:
 
 ```bash
-npx custgrav
+npx --yes --package https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz custgrav
 ```
 
-> **Lưu ý gói biên dịch sẵn:** Trong bản cài từ npm, `custgrav up` bỏ qua bước kiểm tra mtime mã nguồn để tự build và từ chối cờ `--build` với mã lỗi `PREBUILT_PACKAGE`. Khi muốn nâng cấp, hãy chạy `npm i -g custgrav@latest`.
+> **Lưu ý gói biên dịch sẵn:** Trong bản cài từ gói phát hành, `custgrav up` bỏ qua bước kiểm tra mtime mã nguồn để tự build và từ chối cờ `--build` với mã lỗi `PREBUILT_PACKAGE`. Khi muốn nâng cấp, hãy chạy `npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz`.
 
 ## Cách B: Cài đặt từ mã nguồn
 

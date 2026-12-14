@@ -54,19 +54,20 @@ flowchart LR
 
 Requires **Node.js `>= 22.13.0`**.
 
-### Option A: Install from npm (Recommended)
+### Option A: Install from the release tarball (Recommended)
 
 ```bash
 # Install globally as a single self-contained package
-npm i -g custgrav
+npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz
 
 # Auto-detect your Antigravity host, apply config, reload proxy, and run diagnostics
 custgrav up
 
 # Or open the interactive numbered menu anytime in a terminal
 custgrav menu
-# (or run `npx custgrav` without installing globally)
-npx custgrav
+
+# Or run it without a permanent global install
+npx --yes --package https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz custgrav
 ```
 
 ### Option B: Install from Source

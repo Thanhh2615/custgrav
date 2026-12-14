@@ -2482,7 +2482,7 @@ const ALLOWED_UPDATE_COMMANDS = new Set([
     exports.DEFAULT_UPDATE_CMD,
     'git pull --ff-only && npm ci --ignore-scripts && npm run build && custgrav up',
     'npm ci --ignore-scripts && npm run build && custgrav up',
-    'npm i -g custgrav@latest',
+    'npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz',
 ]);
 function sanitizeUpdateCommand(raw) {
     if (typeof raw === 'string' && ALLOWED_UPDATE_COMMANDS.has(raw.trim()))

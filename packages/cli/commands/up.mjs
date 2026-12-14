@@ -65,7 +65,7 @@ export const UP_HELP_TEXT = [
 ].join('\n');
 
 const PREBUILT_PACKAGE_MESSAGE =
-  'Cannot run source build inside an installed npm package. Reinstall or upgrade via "npm i -g custgrav@latest".';
+  'Cannot run source build inside an installed package. Reinstall or upgrade via "npm i -g https://github.com/Thanhh2615/custgrav/releases/latest/download/custgrav.tgz".';
 
 export function isSourceCheckout(rootDir = ROOT) {
   const resolved = path.resolve(rootDir);
@@ -357,7 +357,10 @@ function defaultRunBuild(rootDir, quiet) {
   }
   if (result.status !== 0) {
     const detail = `${result.stderr || ''}${result.stdout || ''}`.trim();
-    fail('BUILD_FAILED', detail ? `npm run build failed: ${detail}` : `npm run build exited with code ${result.status}`);
+    fail(
+      'BUILD_FAILED',
+      detail ? `npm run build failed: ${detail}` : `npm run build exited with code ${result.status}`,
+    );
   }
 }
 
