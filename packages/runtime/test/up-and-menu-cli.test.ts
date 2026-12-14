@@ -352,6 +352,103 @@ describe('custgrav up orchestration', () => {
     expect(summary).toContain('[OK] Doctor: 1 checks (0 warning(s), 0 error(s))');
   });
 
+  it('auto-opens the Model Manager UI when launching Antigravity, honoring --no-open', async () => {
+    const svcCalls: Array<{ command: string; open?: boolean }> = [];
+    const deps = (openCalls: typeof svcCalls) => ({
+      recordInstallMetadata: vi.fn(),
+      isBuildStale: () => ({ stale: false, files: 3 }),
+      zeroPatchCommand: async () => ({ applied: false }),
+      preflight: () => {
+        throw Object.assign(new Error('no desktop'), { code: 'APP_NOT_FOUND' });
+      },
+      configureIde: (opts: { action: string }) => ({
+        applied: opts.action === 'apply',
+        status: opts.action === 'apply' ? 'configured' : 'unconfigured',
+      }),
+      serviceCommand: async (opts: { command: string; open?: boolean }) => {
+        openCalls.push({ command: opts.command, open: opts.open });
+        return { status: 'running', endpoint: 'http://127.0.0.1:50999', pid: 9 };
+      },
+      launchIde: async () => ({ action: 'launch', status: 'launched' }),
+      diagnose: async () => ({ healthy: true, checks: [] }),
+    });
+
+    expect(parseUpArgs(['--launch']).open).toBe(true);
+    expect(parseUpArgs(['--launch', '--no-open']).open).toBe(false);
+    expect(parseUpArgs(['--no-open']).open).toBe(false);
+    expect(parseUpArgs([]).open).toBe(false);
+    expect(parseUpArgs(['--open']).open).toBe(true);
+    expect(() => parseUpArgs(['--open', '--no-open'])).toThrow(/Cannot combine --open and --no-open/);
+    expect(() => parseUpArgs(['--no-open', '--open'])).toThrow(/Cannot combine --open and --no-open/);
+
+    await runUpCommand({ rootDir: 'R:/fake', dist: 'R:/fake/dist', launch: true, noDoctor: true }, deps(svcCalls));
+    expect(svcCalls).toEqual([{ command: 'restart', open: true }]);
+
+    svcCalls.length = 0;
+    await runUpCommand(
+      { rootDir: 'R:/fake', dist: 'R:/fake/dist', launch: true, open: false, noDoctor: true },
+      deps(svcCalls),
+    );
+    expect(svcCalls).toEqual([{ command: 'restart', open: false }]);
+
+    svcCalls.length = 0;
+    await runUpCommand(
+      { rootDir: 'R:/fake', dist: 'R:/fake/dist', mode: 'zero-patch', launch: true, noRestart: true, noDoctor: true },
+      {
+        ...deps(svcCalls),
+        zeroPatchCommand: async () => ({ action: 'install', status: 'configured', proxy: { status: 'running' } }),
+      },
+    );
+    expect(svcCalls).toEqual([{ command: 'start', open: true }]);
+
+    svcCalls.length = 0;
+    const desktopLaunched: string[] = [];
+    const fakeDesktopExe = path.join(makeTempDir('custgrav-desktop-launch-'), 'Antigravity.exe');
+    fs.writeFileSync(fakeDesktopExe, '');
+    const desktopReport = await runUpCommand(
+      {
+        rootDir: 'R:/fake',
+        dist: 'R:/fake/dist',
+        mode: 'desktop',
+        launch: true,
+        executable: fakeDesktopExe,
+        noDoctor: true,
+      },
+      {
+        ...deps(svcCalls),
+        preflight: () => ({ resources: 'R:/fake/resources', version: '2.40.0' }),
+        deploy: async () => ({ resources: 'R:/fake/resources', version: '2.40.0', action: 'apply' }),
+        launchDesktop: async (execPath: string) => {
+          desktopLaunched.push(execPath);
+        },
+      },
+    );
+    expect(svcCalls).toEqual([]);
+    expect(desktopReport.proxy).toEqual({ status: 'in-app' });
+    expect(desktopLaunched).toEqual([fs.realpathSync(fakeDesktopExe)]);
+
+    // Quick Menu option 2 delegates { port, launch: true } so IDE/zero-patch auto-opens the UI.
+    const menuInput = new PassThrough();
+    const menuOutput = new PassThrough();
+    let menuOut = '';
+    menuOutput.on('data', (chunk) => {
+      menuOut += chunk.toString('utf8');
+    });
+    const menuRunUp = vi.fn(async (opts: Record<string, unknown>) => {
+      await runUpCommand({ rootDir: 'R:/fake', dist: 'R:/fake/dist', noDoctor: true, ...opts }, deps(svcCalls));
+      return { ok: true, mode: 'ide', build: { status: 'ok', files: 3 }, apply: { status: 'configured' } };
+    });
+    svcCalls.length = 0;
+    const menuPromise = runInteractiveMenu({ input: menuInput, output: menuOutput, runners: { runUp: menuRunUp } });
+    await waitForPrompt(menuOutput, () => menuOut, 'Select action (0-6): ', 1);
+    menuInput.write('2\n');
+    await waitForPrompt(menuOutput, () => menuOut, 'Select action (0-6): ', 2);
+    menuInput.write('0\n');
+    await expect(menuPromise).resolves.toEqual({ exited: true });
+    expect(menuRunUp).toHaveBeenCalledWith({ port: 50999, launch: true });
+    expect(svcCalls).toEqual([{ command: 'restart', open: true }]);
+  });
+
   it('defaults zero-patch advertiseModelUrl to true, supports --dry-run compact Desktop detection, and surfaces Desktop APP_RUNNING message', async () => {
     const zpCalls: { command: string; advertiseModelUrl?: boolean }[] = [];
     await runUpCommand(

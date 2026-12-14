@@ -45,8 +45,9 @@ export const UP_HELP_TEXT = [
   '  --no-build                            Fail instead of rebuilding when dist is missing/stale',
   '  --no-restart                          Keep an already-running proxy untouched',
   '  --no-doctor                           Skip final doctor check',
-  '  --launch                              Launch Antigravity after applying',
-  '  --open                                Open browser management UI when starting IDE proxy',
+  '  --launch                              Launch Antigravity after applying (auto-opens browser UI in IDE/zero-patch mode)',
+  '  --open                                Open browser management UI when starting IDE/zero-patch proxy',
+  '  --no-open                             Do not open browser UI even with --launch',
   '  --dry-run                             Inspect build and host state without writing changes',
   '  --json                                Print machine-readable JSON output',
   '  --resources <path>                    Explicit Antigravity resources directory',
@@ -221,6 +222,8 @@ export function isBuildStale(rootDir = ROOT, distDir = DEFAULT_DIST) {
 export function parseUpArgs(args = []) {
   let modelUrlFlag = false;
   let noModelUrlFlag = false;
+  let openFlag = false;
+  let noOpenFlag = false;
   const options = {
     mode: 'auto',
     forceBuild: false,
@@ -257,7 +260,6 @@ export function parseUpArgs(args = []) {
     '--no-restart': 'noRestart',
     '--no-doctor': 'noDoctor',
     '--launch': 'launch',
-    '--open': 'open',
     '--dry-run': 'dryRun',
     '--json': 'json',
     '--allow-unverified-commit': 'allowUnverifiedCommit',
@@ -277,6 +279,14 @@ export function parseUpArgs(args = []) {
     }
     if (arg === '--no-model-url') {
       noModelUrlFlag = true;
+      continue;
+    }
+    if (arg === '--open') {
+      openFlag = true;
+      continue;
+    }
+    if (arg === '--no-open') {
+      noOpenFlag = true;
       continue;
     }
     if (Object.hasOwn(boolFlags, arg)) {
@@ -312,8 +322,13 @@ export function parseUpArgs(args = []) {
   if (modelUrlFlag && noModelUrlFlag) {
     fail('INVALID_ARGUMENT', 'Cannot combine --model-url and --no-model-url.');
   }
+  if (openFlag && noOpenFlag) {
+    fail('INVALID_ARGUMENT', 'Cannot combine --open and --no-open.');
+  }
   if (modelUrlFlag) options.advertiseModelUrl = true;
   else if (noModelUrlFlag) options.advertiseModelUrl = false;
+  // Launching Antigravity is the cue to surface the Model Manager UI; --no-open opts out.
+  options.open = noOpenFlag ? false : openFlag || options.launch;
   return options;
 }
 
@@ -489,6 +504,8 @@ export async function runUpCommand(rawOptions = {}, deps = {}) {
     port: 50999,
     ...rawOptions,
   };
+  // Direct callers (e.g. the quick menu) pass launch without open; launching opens the UI unless opted out.
+  if (rawOptions.open === undefined) options.open = Boolean(options.launch);
   if (options.help) {
     return { help: true, text: UP_HELP_TEXT };
   }
