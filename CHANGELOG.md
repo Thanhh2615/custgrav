@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.3.0] — 2026-12-15
+
+### Added
+- **Post-Update Patch Restoration (`update-hook.ts`):** New Windows host hook (`scheduleCustgravUpBeforeInstall`) that intercepts the Antigravity auto-updater (`quitAndInstall`) and the `app:relaunch` IPC handler, waits for the installer to exit and `resources/app.asar` to change (size/mtime fingerprint, 5-minute default timeout), then runs `custgrav up --mode desktop --no-build --no-doctor` detached and relaunches Antigravity with the original `process.argv` arguments.
+- **Installer-Aware Update Helper Contract (`ipc-bridge.ts`):** `buildDesktopUpdateHelperSource` now accepts `relaunchArgs`, `waitForInstaller`, `archiveFingerprint`, `installerProcessNames`, `installerWaitTimeoutMs`, `relaunchOnFailure`, and `relaunchOnTimeout`; the generated helper polls `tasklist` for NSIS/Antigravity installer processes, requires a stable 1.5s clear window and an unlocked archive, and fails closed when the update archive never changes.
+- **Patcher Coverage for `dist/updater.js` and `dist/ipcHandlers.js`:** `planRuntimePatch` now injects `require('./custgrav/host/update-hook')` into the electron-updater call site (setting `autoRunAppAfterInstall = false` when the hook is scheduled) and replaces the unique `app.relaunch({ args })` call, growing the planned vendor edits from three to five files (the `ipcHandlers.js` edit is optional when the vendor file is absent).
+
+### Changed
+- **Archive Unlock Now Returns a Verdict:** `waitForArchiveUnlock` returns `true`/`false` instead of silently returning; a locked or missing `app.asar` after the installer run is treated as an incomplete update rather than patched blindly.
+- **Idempotent Runtime Patching:** Files already carrying the `custgravUpdateHook`/`custgravScheduled` markers are returned unchanged, so repeated patch runs never double-inject the hook.
+
+### Fixed
+- **Relaunch Argument Preservation:** The update helper relaunches Antigravity with the captured `process.argv.slice(1)` instead of an empty argument list, keeping IDE and launch flags intact.
+- **Failure and Timeout Recovery:** When the patch run fails or the installer never replaces the archive, the helper relaunches the unpatched Antigravity instead of leaving the user with no window, and logs the exact stage in `custgrav-update.log`.
+
+### Security
+- **Fail-Closed Anchor Validation (`runtime-patch.mjs`):** The patcher aborts with `UNSUPPORTED_RUNTIME` when the expected `electron-updater` require, `quitAndInstall` call, or unique relaunch anchor is missing or duplicated.
+- **Hardened Helper Launch:** The helper file is written with mode `0o600` and the `wx` flag (refusing symlinks and existing files), spawned detached with `NoDefaultCurrentDirectoryInExePath=1`, and installer detection is bounded by `tasklist` timeouts.
+
 ## [2.2.1] — 2026-12-14
 
 ### Changed

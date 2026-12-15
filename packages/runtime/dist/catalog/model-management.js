@@ -364,7 +364,7 @@ function readBuildInfo() {
             /* try next fallback */
         }
     }
-    cachedBuildInfo = { version: '2.2.1', commit: '', branch: UPSTREAM_BRANCH };
+    cachedBuildInfo = { version: '2.3.0', commit: '', branch: UPSTREAM_BRANCH };
     return cachedBuildInfo;
 }
 function isCustGravRemoteUrl(rawUrl) {
