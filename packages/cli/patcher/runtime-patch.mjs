@@ -63,6 +63,15 @@ function readInput(readFile, filename) {
   return bytes;
 }
 
+function readOptional(readFile, filename) {
+  try {
+    const bytes = readFile(filename);
+    return Buffer.isBuffer(bytes) || typeof bytes === 'string' ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
 function matching(root, predicate) {
   const nodes = [];
   function visit(node) {
@@ -696,6 +705,77 @@ export function validatePreloadSandboxAst(name, tree, onViolation = unsupported)
   walk(tree);
 }
 
+function patchIpcHandlers(bytes) {
+  const file = 'dist/ipcHandlers.js';
+  const source = String(bytes);
+  if (source.includes('custgravScheduled')) return Buffer.from(source);
+  const anchor = 'electron_1.app.relaunch({ args });';
+  const index = source.indexOf(anchor);
+  if (index < 0) return null;
+  if (source.indexOf(anchor, index + anchor.length) >= 0) return null;
+  const replacement = [
+    'let custgravScheduled = false;',
+    '        try {',
+    "            custgravScheduled = await require('./custgrav/host/update-hook').scheduleCustgravUpBeforeInstall({",
+    '                app: electron_1.app,',
+    '                waitForInstaller: false,',
+    '                relaunchArgs: args,',
+    '            });',
+    '        } catch (error) {',
+    '            console.error(`[CustGravUpdateHook] Restart hook failed: ${error instanceof Error ? error.message : String(error)}`);',
+    '        }',
+    '        if (!custgravScheduled)',
+    '            electron_1.app.relaunch({ args });',
+  ].join('\n');
+  return applyEdits(file, source, [{ start: index, end: index + anchor.length, text: replacement }]);
+}
+
+function patchUpdater(bytes) {
+  const file = 'dist/updater.js';
+  const source = String(bytes);
+  if (source.includes('custgravUpdateHook')) return Buffer.from(source);
+  const requireMatch = source.match(/const electron_updater_1 = require\((['"])electron-updater\1\);/);
+  if (!requireMatch || requireMatch.index === undefined) {
+    unsupported(file, 'electron-updater require not found');
+  }
+  const requireIndex = requireMatch.index;
+  const requireEnd = requireIndex + requireMatch[0].length;
+  const updaterAnchor = 'const updater = electron_updater_1.autoUpdater;';
+  const call = 'electron_updater_1.autoUpdater.quitAndInstall(isSilent, true);';
+  const updaterIndex = source.indexOf(updaterAnchor);
+  if (updaterIndex < 0) unsupported(file, 'quitAndInstall updater binding not found');
+  const edits = [
+    {
+      start: requireEnd,
+      text: "\nconst custgravUpdateHook = require('./custgrav/host/update-hook');",
+    },
+    {
+      start: updaterIndex + updaterAnchor.length,
+      text: [
+        '',
+        '    const custgravScheduled = await custgravUpdateHook.scheduleCustgravUpBeforeInstall({',
+        '        app: electron_1.app,',
+        '        autoUpdater: updater,',
+        '    });',
+        '    if (custgravScheduled) updater.autoRunAppAfterInstall = false;',
+      ].join('\n'),
+    },
+  ];
+  let callCount = 0;
+  let callIndex = source.indexOf(call);
+  while (callIndex >= 0) {
+    callCount += 1;
+    edits.push({
+      start: callIndex,
+      end: callIndex + call.length,
+      text: 'electron_updater_1.autoUpdater.quitAndInstall(isSilent, custgravScheduled ? false : true);',
+    });
+    callIndex = source.indexOf(call, callIndex + call.length);
+  }
+  if (callCount === 0) unsupported(file, 'quitAndInstall calls not found');
+  return applyEdits(file, source, edits);
+}
+
 function patchPreload(vendorBytes, augmentations) {
   const file = 'dist/preload.js';
   const { source } = parse(file, vendorBytes);
@@ -713,23 +793,30 @@ function patchPreload(vendorBytes, augmentations) {
 }
 
 /**
- * Return only the three modified vendor files. Callbacks synchronously return
+ * Return only the four modified vendor files. Callbacks synchronously return
  * Buffer/string contents. Vendor paths are archive-relative; build paths are
  * relative to dist. The caller separately copies its build into dist/custgrav.
  */
 export function planRuntimePatch(readVendorFile, readBuildFile, userDataDir) {
-  return new Map([
+  const plan = [
     ['dist/main.js', patchMain(readInput(readVendorFile, 'dist/main.js'), userDataDir)],
     [
       'dist/languageServer.js',
       patchLanguageServer(readInput(readVendorFile, 'dist/languageServer.js'), readVendorFile),
     ],
-    [
-      'dist/preload.js',
-      patchPreload(
-        readInput(readVendorFile, 'dist/preload.js'),
-        ['overlay.js', 'host/context-usage-preload.js'].map((name) => ({ name, bytes: readInput(readBuildFile, name) })),
-      ),
-    ],
+    ['dist/updater.js', patchUpdater(readInput(readVendorFile, 'dist/updater.js'))],
+  ];
+  const ipcHandlers = readOptional(readVendorFile, 'dist/ipcHandlers.js');
+  if (ipcHandlers) {
+    const patched = patchIpcHandlers(ipcHandlers);
+    if (patched) plan.push(['dist/ipcHandlers.js', patched]);
+  }
+  plan.push([
+    'dist/preload.js',
+    patchPreload(
+      readInput(readVendorFile, 'dist/preload.js'),
+      ['overlay.js', 'host/context-usage-preload.js'].map((name) => ({ name, bytes: readInput(readBuildFile, name) })),
+    ),
   ]);
+  return new Map(plan);
 }

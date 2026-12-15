@@ -22,6 +22,7 @@ export interface IpcSenderValidationOptions {
 }
 export declare function isAllowedIpcSender(event: IpcSenderEventLike | null | undefined, options?: IpcSenderValidationOptions): boolean;
 export declare function resolveNodeExecutable(env?: NodeJS.ProcessEnv, platform?: NodeJS.Platform): string;
+export declare function readPatchLanguageServerPreference(targetDataDir: string): boolean;
 export declare function buildDesktopUpdateHelperSource(params: {
     parentPid: number;
     repoRoot: string;
@@ -29,8 +30,18 @@ export declare function buildDesktopUpdateHelperSource(params: {
     resourcesPath: string;
     dataDir: string;
     appExecPath: string;
+    relaunchArgs?: string[];
     logPath: string;
     patchLanguageServer?: boolean;
+    waitForInstaller?: boolean;
+    archiveFingerprint?: {
+        size: number;
+        mtimeMs: number;
+    } | null;
+    installerProcessNames?: string[];
+    installerWaitTimeoutMs?: number;
+    relaunchOnFailure?: boolean;
+    relaunchOnTimeout?: boolean;
 }): string;
 export declare function registerCustomModelHandlers(options?: IpcSenderValidationOptions): void;
 //# sourceMappingURL=ipc-bridge.d.ts.map

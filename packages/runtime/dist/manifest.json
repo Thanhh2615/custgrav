@@ -211,11 +211,15 @@
     },
     {
       "path": "host/ipc-bridge.js",
-      "sha256": "8b79dfbe90fd658505031daabaab8a9917a3179233eea7c103c5e989b35ac3d6"
+      "sha256": "af8a065c66f8127dcd4036c3beb0b6e4c03699603b4154e3cf2fd0396c84eed3"
     },
     {
       "path": "host/loopback-service.js",
       "sha256": "a5b341c87d68dc4656806010938c5a1226716a7ff241a39f935a67a852b636e2"
+    },
+    {
+      "path": "host/update-hook.js",
+      "sha256": "c153dc58a6b24f9d5d60db5a952baeec8248a8d3f1132aaadd09f25f97a77d49"
     },
     {
       "path": "kernel/capabilities.js",

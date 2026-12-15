@@ -41,6 +41,7 @@ async function standalone() {
   put(path.join(source, 'dist/main.js'), "const electron_1 = require('electron'); electron_1.app.whenReady().then(() => {});\n");
   put(path.join(source, 'dist/preload.js'), "const electron_1 = require('electron'); electron_1.contextBridge.exposeInMainWorld('wsl', { getState: () => electron_1.ipcRenderer.invoke('wsl:get-state') });\n");
   put(path.join(source, 'dist/languageServer.js'), "function startLanguageServer(port, csrf, options = {}) { const { headless, wsl } = options; return new Promise((resolve, reject) => { const args = ['--api_server_url', 'https://generativelanguage.googleapis.com', '--cloud_code_endpoint', 'https://daily-cloudcode-pa.googleapis.com']; resolve({port,args}); }); }\n");
+  put(path.join(source, 'dist/updater.js'), "const electron_updater_1 = require('electron-updater');\nconst electron_1 = require('electron');\nasync function quitAndInstall(isSilent = false) {\n  const updater = electron_updater_1.autoUpdater;\n  electron_updater_1.autoUpdater.quitAndInstall(isSilent, true);\n}\n");
   for (const file of REQUIRED_BUILD_FILES) put(path.join(dist, file), `// fixture ${file}\n`);
   writeDistManifest(dist);
   fs.mkdirSync(resources, { recursive: true });

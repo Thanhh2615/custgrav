@@ -51,6 +51,30 @@ const storageAPI = { getCustomModels: () => electron_1.ipcRenderer.invoke('model
 window.addEventListener('DOMContentLoaded', () => storageAPI.getCustomModels());
 `;
 
+const vendorUpdater = `
+const electron_updater_1 = require('electron-updater');
+const electron_1 = require('electron');
+async function quitAndInstall(isSilent = false) {
+  const updater = electron_updater_1.autoUpdater;
+  electron_updater_1.autoUpdater.quitAndInstall(isSilent, true);
+  electron_updater_1.autoUpdater.quitAndInstall(isSilent, true);
+}
+`;
+
+const vendorIpcHandlers = `
+const electron_1 = require('electron');
+function register() {
+  let relaunching = false;
+  electron_1.ipcMain.handle('app:relaunch', async () => {
+    if (relaunching) return;
+    relaunching = true;
+    const args = process.argv.slice(1);
+    electron_1.app.relaunch({ args });
+    electron_1.app.quit();
+  });
+}
+`;
+
 function fixture(
   overrides: Record<string, string> = {},
   build = customPreload,
@@ -60,6 +84,8 @@ function fixture(
     'dist/main.js': vendorMain,
     'dist/languageServer.js': vendorServer,
     'dist/preload.js': vendorPreload,
+    'dist/updater.js': vendorUpdater,
+    'dist/ipcHandlers.js': vendorIpcHandlers,
     ...overrides,
   };
   const readVendor = vi.fn((name: string) => Buffer.from(files[name]));
@@ -115,9 +141,42 @@ describe('vendor runtime adapter', () => {
     const f = fixture({ 'dist/languageServer.js': sharedLsServer, 'dist/lsDefaults.js': defaults });
     const plan = f.plan();
     expect(f.readVendor).toHaveBeenCalledWith('dist/lsDefaults.js');
-    expect([...plan.keys()]).toEqual(['dist/main.js', 'dist/languageServer.js', 'dist/preload.js']);
+    expect([...plan.keys()]).toEqual([
+      'dist/main.js',
+      'dist/languageServer.js',
+      'dist/updater.js',
+      'dist/ipcHandlers.js',
+      'dist/preload.js',
+    ]);
     expect(plan.get('dist/languageServer.js')!.toString()).toContain('...(0, lsDefaults_1.baseLsArgs)(');
     expect(plan.get('dist/languageServer.js')!.toString()).not.toContain('async async');
+  });
+
+  it('routes app:relaunch through the CustGrav restart hook', () => {
+    const f = fixture();
+    const patched = f.plan().get('dist/ipcHandlers.js')!.toString();
+    expect(patched).toContain("require('./custgrav/host/update-hook')");
+    expect(patched).toContain('scheduleCustgravUpBeforeInstall');
+    expect(patched).toContain('waitForInstaller: false');
+    expect(patched).toContain('relaunchArgs: args');
+    expect(patched).toContain('if (!custgravScheduled)');
+    expect(patched).toContain('electron_1.app.relaunch({ args });');
+  });
+
+  it('routes quitAndInstall through the CustGrav update hook', () => {
+    const f = fixture();
+    const patched = f.plan().get('dist/updater.js')!.toString();
+    expect(patched).toContain("require('./custgrav/host/update-hook')");
+    expect(patched).toContain('scheduleCustgravUpBeforeInstall');
+    expect(patched).toContain('updater.autoRunAppAfterInstall = false');
+    expect(patched.match(/custgravScheduled \? false : true/g)).toHaveLength(2);
+  });
+
+  it('rejects an updater without the expected quitAndInstall binding', () => {
+    const f = fixture({
+      'dist/updater.js': "const electron_updater_1 = require('electron-updater');\n",
+    });
+    expect(() => f.plan()).toThrow(/quitAndInstall/);
   });
 
   it('routes shared-defaults startup through the proxy while preserving env and stdin authentication', async () => {
@@ -489,10 +548,16 @@ describe('vendor runtime adapter', () => {
     );
   });
 
-  it('plans only three vendor edits without evaluating code', () => {
+  it('plans only four vendor edits without evaluating code', () => {
     const f = fixture({ 'dist/main.js': `throw new Error('must not execute');\n${vendorMain}` });
     const patched = f.plan();
-    expect([...patched.keys()]).toEqual(['dist/main.js', 'dist/languageServer.js', 'dist/preload.js']);
+    expect([...patched.keys()]).toEqual([
+      'dist/main.js',
+      'dist/languageServer.js',
+      'dist/updater.js',
+      'dist/ipcHandlers.js',
+      'dist/preload.js',
+    ]);
     expect([...patched.values()].every(Buffer.isBuffer)).toBe(true);
     expect(patched.get('dist/main.js')!.toString()).toContain("throw new Error('must not execute')");
     expect(patched.get('dist/languageServer.js')!.toString()).toContain(

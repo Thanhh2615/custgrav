@@ -405,6 +405,12 @@ function verifyWithRuntimePatch(bundle) {
     'dist/preload.js': Buffer.from(
       "const electron_1 = require('electron');\nelectron_1.contextBridge.exposeInMainWorld('wsl', {});\n",
     ),
+    'dist/updater.js': Buffer.from(
+      "const electron_updater_1 = require('electron-updater');\nconst electron_1 = require('electron');\nasync function quitAndInstall(isSilent = false) {\n  const updater = electron_updater_1.autoUpdater;\n  electron_updater_1.autoUpdater.quitAndInstall(isSilent, true);\n  electron_updater_1.autoUpdater.quitAndInstall(isSilent, true);\n}\n",
+    ),
+    'dist/ipcHandlers.js': Buffer.from(
+      "const electron_1 = require('electron');\nasync function register() {\n  electron_1.ipcMain.handle('app:relaunch', async () => {\n    const args = process.argv.slice(1);\n    electron_1.app.relaunch({ args });\n    electron_1.app.quit();\n  });\n}\n",
+    ),
   };
   const buildFixtures = {
     'overlay.js': Buffer.from(bundle, 'utf8'),

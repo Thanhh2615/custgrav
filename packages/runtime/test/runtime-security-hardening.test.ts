@@ -507,6 +507,22 @@ describe('MEDIUM #4 & P1 #8: IPC sender validation & updater helper reliability'
     expect(path.isAbsolute(resolveNodeExecutable())).toBe(true);
   });
 
+  it('updater helper passes relaunch args to the detached app', () => {
+    const dir = makeTempDir('custgrav-updater-args-');
+    const source = buildDesktopUpdateHelperSource({
+      parentPid: 999_999_999,
+      repoRoot: dir,
+      binPath: path.join(dir, 'mock-bin.mjs'),
+      resourcesPath: dir,
+      dataDir: dir,
+      appExecPath: path.join(dir, 'fake-app.mjs'),
+      logPath: path.join(dir, 'custgrav-update.log'),
+      relaunchArgs: ['--foo', 'bar'],
+    });
+    expect(source).toContain('const relaunchArgs = ["--foo","bar"];');
+    expect(source).toContain('spawn(execPath, args,');
+  });
+
   it('updater helper does not follow a dangling symlink at logPath', () => {
     const dir = makeTempDir('custgrav-updater-dangling-');
     const binPath = path.join(dir, 'mock-bin.mjs');

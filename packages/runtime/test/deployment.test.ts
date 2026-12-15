@@ -89,6 +89,10 @@ async function installVendor(
     path.join(source, 'dist/languageServer.js'),
     `// original server\nfunction startLanguageServer(port, csrf, options = {}) {\n const { headless, wsl } = options;\n return new Promise((resolve, reject) => {\n const args = ['--https_server_port', String(port), '--api_server_url', 'https://generativelanguage.googleapis.com', '--cloud_code_endpoint', 'https://daily-cloudcode-pa.googleapis.com', '--enable_sidecars'];\n resolve({ port, args });\n });\n}\n`,
   );
+  put(
+    path.join(source, 'dist/updater.js'),
+    `// original updater\nconst electron_updater_1 = require('electron-updater');\nconst electron_1 = require('electron');\nasync function quitAndInstall(isSilent = false) {\n  const updater = electron_updater_1.autoUpdater;\n  electron_updater_1.autoUpdater.quitAndInstall(isSilent, true);\n}\n`,
+  );
   put(path.join(source, 'dist/ipcHandlers.js'), '// vendor WSL and IPC handlers\n');
   if (sharedDefaults) {
     const legacy = sharedDefaults === 'legacy';
@@ -820,6 +824,8 @@ describe('preload bundle sandbox and orphan-file invariants', () => {
         "function startLanguageServer(port, csrf, options = {}) { const { headless, wsl } = options; return new Promise((resolve) => { const args = ['--https_server_port', String(port), '--api_server_url', 'https://generativelanguage.googleapis.com', '--cloud_code_endpoint', 'https://daily-cloudcode-pa.googleapis.com']; resolve({ port, args }); }); }\n",
       'dist/preload.js':
         "const electron_1 = require('electron');\nelectron_1.contextBridge.exposeInMainWorld('wsl', {});\n",
+      'dist/updater.js':
+        "const electron_updater_1 = require('electron-updater');\nconst electron_1 = require('electron');\nasync function quitAndInstall(isSilent = false) {\n  const updater = electron_updater_1.autoUpdater;\n  electron_updater_1.autoUpdater.quitAndInstall(isSilent, true);\n  electron_updater_1.autoUpdater.quitAndInstall(isSilent, true);\n}\n",
     };
     const buildFiles: Record<string, string> = {
       'overlay.js': source,
@@ -880,6 +886,8 @@ describe('preload bundle sandbox and orphan-file invariants', () => {
         "function startLanguageServer(port, csrf, options = {}) { const { headless, wsl } = options; return new Promise((resolve) => { const args = ['--https_server_port', String(port), '--api_server_url', 'https://generativelanguage.googleapis.com', '--cloud_code_endpoint', 'https://daily-cloudcode-pa.googleapis.com']; resolve({ port, args }); }); }\n",
       'dist/preload.js':
         "const electron_1 = require('electron');\nelectron_1.contextBridge.exposeInMainWorld('wsl', {});\n",
+      'dist/updater.js':
+        "const electron_updater_1 = require('electron-updater');\nconst electron_1 = require('electron');\nasync function quitAndInstall(isSilent = false) {\n  const updater = electron_updater_1.autoUpdater;\n  electron_updater_1.autoUpdater.quitAndInstall(isSilent, true);\n  electron_updater_1.autoUpdater.quitAndInstall(isSilent, true);\n}\n",
     };
     const badBundles = [
       "const e = require('electron'); e.contextBridge['exposeInMainWorld']('evil', {});",
