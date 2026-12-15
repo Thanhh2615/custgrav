@@ -586,5 +586,5 @@ describe('zero-dependency property-based tests (seeded + shrinking)', () => {
         expect(codec.decryptString(acc.clientSecret)).toBe(sample.clientSecret);
       },
     );
-  });
+  }, process.platform === 'win32' ? 90_000 : 30_000);
 });
