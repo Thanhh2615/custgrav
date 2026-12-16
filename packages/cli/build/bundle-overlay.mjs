@@ -30,7 +30,9 @@ export const PRELOAD_MODULES = [
   'theme-and-dom',
   'roles-swarm-modal',
   'google-fleet-panel',
+  'picker-groups-modal',
   'model-manager-panel',
+  'picker-groups-menu',
   'picker-observer',
   'index',
 ];

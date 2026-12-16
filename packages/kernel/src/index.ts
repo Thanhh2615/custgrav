@@ -20,6 +20,7 @@ export {
   nativeCheckpointConfig,
   nativeModelExperiments,
   NO_THINK_PREFIX_PATTERN,
+  safeCatalogMaxOutputTokens,
   stripModelsPrefix,
   TEXT_ONLY_IMAGE_PATTERN,
   type CustomModelConfig,

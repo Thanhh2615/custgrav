@@ -246,7 +246,10 @@ function parseModels(data, provider) {
         const contextWindow = positiveLimit(item.contextWindow, item.context_window, item.context_length, item.context_size, item.inputTokenLimit, item.max_input_tokens, item.maxInputTokens, item.top_provider?.context_length, item.model_info?.context_window, providerLimits.length && providerLimits.every((value) => typeof value === 'number')
             ? Math.min(...providerLimits)
             : undefined);
-        const maxOutputTokens = positiveLimit(item.maxOutputTokens, item.max_output_tokens, item.max_completion_tokens, item.outputTokenLimit, item.top_provider?.max_completion_tokens, item.max_tokens, item.maxTokens);
+        const rawMaxOutputTokens = positiveLimit(item.maxOutputTokens, item.max_output_tokens, item.max_completion_tokens, item.outputTokenLimit, item.top_provider?.max_completion_tokens, item.max_tokens, item.maxTokens);
+        const maxOutputTokens = rawMaxOutputTokens !== undefined && (contextWindow === undefined || rawMaxOutputTokens < contextWindow)
+            ? rawMaxOutputTokens
+            : undefined;
         const inputModalities = [
             item.input_modalities,
             item.architecture?.input_modalities,
@@ -1182,8 +1185,12 @@ function createModelManager(directory, codec, openExternal, overrides = {}) {
                             if (match)
                                 ctx = positiveLimit(Number(match[1]));
                         }
-                        if (ctx)
+                        if (ctx) {
                             current.contextWindow = ctx;
+                            if (current.maxOutputTokens !== undefined && current.maxOutputTokens >= ctx) {
+                                delete current.maxOutputTokens;
+                            }
+                        }
                     }
                 }
                 catch {

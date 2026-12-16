@@ -3,6 +3,7 @@ import {
   CustomModelEntry,
   NativeEffortStyle,
   PendingApplyScope,
+  PickerGroupsConfig,
   PickerObserver,
   PreloadState,
   ProviderPreset,
@@ -16,23 +17,30 @@ import {
 import {
   DEFAULT_UPDATE_CMD,
   DEFAULT_UPSTREAM_REPO,
+  NATIVE_EFFORT_WORD_RE,
+  ROLE_SUBMENU_PREFIX_RE,
   attachTooltip,
   button,
   createCheckIcon,
   createChevronIcon,
   createCustomModelIconWrap,
   createInfoIcon,
+  createSettingsIcon,
   element,
+  ensureBodyPanelZIndex,
   field,
   findRefreshButton,
   hasNativeAntigravityTheme,
   hideUiTooltip,
   installStyles,
+  isHostRoleMenuLabel,
   isOwnedByMenu,
   isSettingsContent,
   mountCustomRowIcon,
   nativeSwitchRow,
   openConfirmModal,
+  positionAnchoredFlyoutPanel,
+  readPickerGroupsCache,
   readPickerModelCache,
   readTextExcluding,
   readUiPrefs,
@@ -48,9 +56,11 @@ import {
   supportsReasoningEffort,
   syncConfigToolsVisibility,
   syncPickerCache,
+  writePickerGroupsCache,
   writePickerModelCache,
   writeUiPrefs,
 } from './theme-and-dom';
+import { createPickerGroupsMenuController, type PickerGroupsMenuController } from './picker-groups-menu';
 import { hasHostMcpEvidence, isHostByokBadgeActive, matchesHostLabel, matchesHostLabelPrefix } from './host-dom-labels';
 import {
   UiError,
@@ -1341,11 +1351,20 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     });
     restartBtn.id = 'agy-restart-runtime';
     attachTooltip(restartBtn, message('settings.restartTooltip'));
+    const manageGroupsBtn = button(
+      message('settings.modelGroups'),
+      () => state.onOpenPickerGroups(),
+      undefined,
+      false,
+      'sm',
+    );
+    manageGroupsBtn.id = 'agy-manage-groups';
+    attachTooltip(manageGroupsBtn, message('settings.modelGroupsTooltip'));
     const addModel = button(message('settings.addModel'), () => state.onOpenModelModal(), undefined, true);
     addModel.id = 'agy-add-model';
     attachTooltip(addModel, message('settings.addModelTooltip'));
     const headerActions = element('div', 'agy-actions');
-    headerActions.append(restartBtn, addModel);
+    headerActions.append(restartBtn, manageGroupsBtn, addModel);
     header.append(element('h2', '', message('settings.title')), headerActions);
     const sectionHeader = element('div', 'agy-section-header');
     sectionHeader.append(header, element('p', 'agy-section-subtitle', message('settings.subtitle')));
@@ -1530,13 +1549,11 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     includeSearch: boolean;
     update: () => void;
     setModels: (models: CustomModelEntry[]) => void;
+    setGroups: (config: PickerGroupsConfig) => void;
     refresh: () => Promise<void>;
     closePanel: (restoreFocus?: boolean) => void;
     cleanup: () => void;
   }
-  const NATIVE_EFFORT_WORD_RE = /^(?:Minimal|Low|Medium|High|Extra\s+High|Extra|XHigh|Max|Ultra|Off)$/i;
-  const ROLE_SUBMENU_LABEL_RE = /^(?:Orchestrator|Executor|Main\s+Agent|Subagent)$/i;
-  const ROLE_SUBMENU_PREFIX_RE = /^(?:[Oo]rchestrator|[Ee]xecutor|[Mm]ain\s+[Aa]gent|[Ss]ubagent)(?:\b|[A-Z0-9])/;
   const MAX_ROW_LEAF_DEPTH = 16;
   const HOVER_OPEN_DELAY_MS = 100;
   let pickerSearch: PickerMenuController | undefined;
@@ -1546,10 +1563,183 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
   let reasoningSaveSeq = 0;
   let modelsCacheEpoch = 0;
   let inFlightModelsFetch: Promise<CustomModelEntry[]> | undefined;
+  let pickerGroupsCacheTs = 0;
+  let pickerGroupsEpoch = 0;
+  let inFlightGroupsFetch: Promise<PickerGroupsConfig> | undefined;
   const GATEWAY_SYNC_COOLDOWN_MS = 15_000;
   let lastGatewaySyncAttemptAt = 0;
   let inFlightGatewaySync: Promise<void> | undefined;
+  let settingsNavSeq = 0;
+  let settingsNavTimer: ReturnType<typeof setTimeout> | undefined;
+  let settingsNavPollTimer: ReturnType<typeof setTimeout> | undefined;
   let pageDisposed = false;
+
+  function cancelSettingsNavigation(): void {
+    if (settingsNavTimer !== undefined) {
+      clearTimeout(settingsNavTimer);
+      settingsNavTimer = undefined;
+    }
+    if (settingsNavPollTimer !== undefined) {
+      clearTimeout(settingsNavPollTimer);
+      settingsNavPollTimer = undefined;
+    }
+  }
+  const UNTRUSTED_HOST_NAV_ANCESTOR =
+    '#agy-custom-models-section, #agy-modal-overlay, .agy-modal-overlay, #agy-update-toast, #agy-ui-tooltip, ' +
+    '.agy-reasoning-panel, .agy-picker-group-panel, .agy-picker-settings-btn, [data-agy-powertools-root], ' +
+    '[role="menu"], [role="listbox"], [data-testid="conversation-view"], [data-testid="autoscroll-viewport"], ' +
+    '[data-markdown-root], [data-testid="planner-response-text"], article, [role="article"], [role="log"], pre, code';
+
+  function isDisabledInteractive(node: HTMLElement): boolean {
+    return (
+      node.getAttribute('aria-disabled') === 'true' ||
+      node.hasAttribute('disabled') ||
+      Boolean((node as HTMLButtonElement).disabled)
+    );
+  }
+  function isSafeSameOriginAnchor(node: HTMLElement): boolean {
+    if (node.tagName.toLowerCase() !== 'a') return true;
+    const rawHref = node.getAttribute('href')?.trim() || '';
+    if (!rawHref || rawHref.startsWith('#')) return true;
+    try {
+      const parsed = new URL(rawHref, window.location.href);
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.origin === window.location.origin;
+    } catch {
+      return false;
+    }
+  }
+  function clickModelsSettingsNav(root: HTMLElement): boolean {
+    const isVisibleNav = (node: HTMLElement): boolean =>
+      !node.closest(UNTRUSTED_HOST_NAV_ANCESTOR) &&
+      !isDisabledInteractive(node) &&
+      isSafeSameOriginAnchor(node) &&
+      pickerVisible(node);
+    const byTestId = root.querySelector<HTMLElement>('[data-testid="settings-nav-item-Models"]');
+    if (byTestId && isVisibleNav(byTestId)) {
+      byTestId.click();
+      return true;
+    }
+    const navBtn = Array.from(root.querySelectorAll<HTMLElement>('button, [role="tab"], [role="menuitem"], a')).find(
+      (node) => isVisibleNav(node) && matchesHostLabel('modelsUsage', node.textContent),
+    );
+    if (navBtn) {
+      navBtn.click();
+      return true;
+    }
+    return false;
+  }
+  function findSidebarSettingsButton(): HTMLElement | null {
+    const isEligible = (node: HTMLElement): boolean =>
+      !node.closest(`${UNTRUSTED_HOST_NAV_ANCESTOR}, [role="dialog"], .settings-modal-container`) &&
+      !isDisabledInteractive(node) &&
+      isSafeSameOriginAnchor(node) &&
+      pickerVisible(node);
+    const byTestId = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="settings-button"]')).find(
+      isEligible,
+    );
+    if (byTestId) return byTestId;
+    return (
+      Array.from(document.querySelectorAll<HTMLElement>('button, a')).find(
+        (node) =>
+          isEligible(node) &&
+          (matchesHostLabel('settings', node.getAttribute('aria-label')) ||
+            matchesHostLabel('settings', node.textContent)),
+      ) || null
+    );
+  }
+  function startModelsTabPoll(): void {
+    let attempts = 0;
+    const poll = () => {
+      settingsNavPollTimer = undefined;
+      if (pageDisposed) return;
+      const root = findSettingsRoot();
+      if (root && (findSettingsMount() || clickModelsSettingsNav(root))) {
+        return;
+      }
+      if (++attempts < 10) {
+        settingsNavPollTimer = setTimeout(poll, 100);
+      }
+    };
+    poll();
+  }
+  function openModelSettingsFromPicker(menu: HTMLElement, closeOverlays: () => void): void {
+    cancelSettingsNavigation();
+    closeOverlays();
+    const existingRoot = findSettingsRoot();
+    if (existingRoot) {
+      try {
+        menu.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: false, cancelable: true }),
+        );
+      } catch {
+        /* ignore synthetic keydown errors */
+      }
+      if (!findSettingsMount()) {
+        clickModelsSettingsNav(existingRoot);
+      }
+      document.getElementById('agy-custom-models-section')?.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
+    try {
+      menu.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }),
+      );
+    } catch {
+      /* ignore synthetic keydown errors */
+    }
+    const prevHref = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    const rawPrevState: unknown = window.history.state;
+    const prevStateObj =
+      rawPrevState && typeof rawPrevState === 'object' && !Array.isArray(rawPrevState)
+        ? (rawPrevState as Record<string, unknown>)
+        : {};
+    let pushedKey: string | undefined;
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('settingsOpen', 'true');
+      url.searchParams.set('settingsScreen', 'Models');
+      url.searchParams.delete('settingsProjectId');
+      url.searchParams.delete('settingsSection');
+      url.searchParams.delete('settingsLocationId');
+      const nextIndex = typeof prevStateObj.__TSR_index === 'number' ? prevStateObj.__TSR_index + 1 : 1;
+      const key = `agy-ms-${++settingsNavSeq}-${Date.now().toString(36)}`;
+      const nextState = { ...prevStateObj, key, __TSR_key: key, __TSR_index: nextIndex };
+      window.history.pushState(nextState, '', `${url.pathname}${url.search}${url.hash}`);
+      pushedKey = key;
+      const popEvent =
+        typeof PopStateEvent === 'function'
+          ? new PopStateEvent('popstate', { state: nextState })
+          : new Event('popstate');
+      window.dispatchEvent(popEvent);
+    } catch {
+      /* fall through to Tier 2 sidebar Settings click */
+    }
+    settingsNavTimer = setTimeout(() => {
+      settingsNavTimer = undefined;
+      if (pageDisposed) return;
+      const openedRoot = findSettingsRoot();
+      if (openedRoot) {
+        if (!findSettingsMount() && !clickModelsSettingsNav(openedRoot)) {
+          startModelsTabPoll();
+        }
+        return;
+      }
+      if (pushedKey) {
+        try {
+          const currentState = window.history.state as { __TSR_key?: unknown } | null;
+          if (currentState && currentState.__TSR_key === pushedKey) {
+            window.history.replaceState(rawPrevState, '', prevHref);
+          }
+        } catch {
+          /* ignore history restore error */
+        }
+      }
+      const settingsBtn = findSidebarSettingsButton();
+      if (!settingsBtn) return;
+      settingsBtn.click();
+      startModelsTabPoll();
+    }, 120);
+  }
 
   async function maybeSyncGatewayModels(): Promise<void> {
     if (pageDisposed || document.hidden) return;
@@ -1619,7 +1809,64 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       controller.cleanup();
     }
     secondaryPickers.clear();
-    document.querySelectorAll<HTMLElement>('.agy-reasoning-panel').forEach((node) => node.remove());
+    document
+      .querySelectorAll<HTMLElement>('.agy-reasoning-panel, .agy-picker-group-panel')
+      .forEach((node) => node.remove());
+  }
+  function currentCachedPickerGroups(): PickerGroupsConfig {
+    return state.pickerGroupsConfig?.config || readPickerGroupsCache() || { schemaVersion: 1, groups: [] };
+  }
+  function syncPickerGroups(nextConfig?: PickerGroupsConfig): void {
+    const config = nextConfig || currentCachedPickerGroups();
+    if (nextConfig) {
+      pickerGroupsCacheTs = Date.now();
+      pickerGroupsEpoch++;
+      inFlightGroupsFetch = undefined;
+      writePickerGroupsCache(nextConfig);
+    }
+    if (pickerSearch && pickerVisible(pickerSearch.menu)) {
+      pickerSearch.setGroups(config);
+    }
+  }
+  async function getPickerGroupsForInjection(force = false): Promise<PickerGroupsConfig> {
+    if (!force && pickerGroupsCacheTs > 0 && Date.now() - pickerGroupsCacheTs < 30_000 && state.pickerGroupsConfig) {
+      return state.pickerGroupsConfig.config;
+    }
+    if (!force && document.hidden && state.pickerGroupsConfig) {
+      return state.pickerGroupsConfig.config;
+    }
+    if (!force && inFlightGroupsFetch) return inFlightGroupsFetch;
+    const epoch = ++pickerGroupsEpoch;
+    const task = (async (): Promise<PickerGroupsConfig> => {
+      try {
+        const payload = await storageAPI.getPickerGroups();
+        if (payload && typeof payload === 'object' && payload.config && Array.isArray(payload.config.groups)) {
+          if (epoch === pickerGroupsEpoch) {
+            state.pickerGroupsConfig = {
+              success: true,
+              config: payload.config,
+              configSource: payload.configSource || 'default',
+              revision: payload.revision,
+            };
+            pickerGroupsCacheTs = Date.now();
+            writePickerGroupsCache(payload.config);
+            if (pickerSearch && pickerVisible(pickerSearch.menu)) {
+              pickerSearch.setGroups(payload.config);
+            }
+          }
+          return payload.config;
+        }
+      } catch {
+        /* ignore picker groups load errors */
+      } finally {
+        if (inFlightGroupsFetch === task) {
+          inFlightGroupsFetch = undefined;
+        }
+      }
+      return currentCachedPickerGroups();
+    })();
+    inFlightGroupsFetch = task;
+    return task;
   }
   function currentCachedEnabledModels(): CustomModelEntry[] {
     return state.customModelsCache.models.length
@@ -1657,7 +1904,9 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       el.classList.contains('agy-custom-model-icon') ||
       el.classList.contains('agy-trigger-effort') ||
       el.classList.contains('agy-reasoning-control') ||
-      el.classList.contains('agy-reasoning-panel')
+      el.classList.contains('agy-reasoning-panel') ||
+      el.classList.contains('agy-picker-group-row') ||
+      el.classList.contains('agy-picker-group-panel')
     );
   }
   function rowLeafLabel(row: HTMLElement): string | null {
@@ -1694,7 +1943,12 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     return null;
   }
   function isRowEligibleForReasoning(row: HTMLElement, menu: HTMLElement): boolean {
-    if (row.closest('.agy-model-search-box, .agy-reasoning-control, .agy-reasoning-panel')) return false;
+    if (
+      row.closest(
+        '.agy-model-search-box, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel',
+      )
+    )
+      return false;
     if (!isOwnedByMenu(row, menu)) return false;
     if (
       row.getAttribute('aria-disabled') === 'true' ||
@@ -1706,7 +1960,13 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       return false;
     }
     const hasPopup = row.getAttribute('aria-haspopup');
-    if ((hasPopup && hasPopup !== 'false') || row.hasAttribute('aria-expanded')) return false;
+    if (
+      (hasPopup && hasPopup !== 'false') ||
+      row.hasAttribute('aria-expanded') ||
+      row.querySelector('[data-testid="model-selector-effort-group"]')
+    ) {
+      return false;
+    }
     return !matchesHostLabel('viewUsage', rowOriginalText(row));
   }
   function buildUniqueCustomIdMap(enabledModels: CustomModelEntry[]): Map<string, CustomModelEntry> {
@@ -1756,6 +2016,36 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     }
     return found;
   }
+  function hasNativeRowLeadingIcon(row: HTMLElement): boolean {
+    if (row.querySelector('[data-testid="model-selector-icon"], img[data-icon]')) return true;
+    const scan = (container: Element, depth: number): 'icon' | 'text' | 'none' => {
+      if (depth > 4) return 'none';
+      for (const node of Array.from(container.childNodes)) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          if ((node.textContent || '').trim()) return 'text';
+          continue;
+        }
+        if (!(node instanceof Element)) continue;
+        if (
+          node.classList.contains('agy-custom-model-icon') ||
+          node.hasAttribute('data-agy-icon-slot') ||
+          node.classList.contains('agy-reasoning-control') ||
+          node.classList.contains('agy-reasoning-panel') ||
+          node.hasAttribute('data-agy-effort-accessory') ||
+          node.matches('[data-testid="menu-item-check"]') ||
+          node.classList.contains('ml-auto')
+        ) {
+          continue;
+        }
+        const tag = node.tagName.toLowerCase();
+        if (tag === 'img' || tag === 'svg') return 'icon';
+        const nested = scan(node, depth + 1);
+        if (nested !== 'none') return nested;
+      }
+      return 'none';
+    };
+    return scan(row, 0) === 'icon';
+  }
   function matchPickerRows(
     rows: HTMLElement[],
     enabledModels: CustomModelEntry[],
@@ -1769,9 +2059,27 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     let learnedCatalogLabel = false;
     const recordNativeLabel = (label: string | null | undefined) => {
       if (readOnly) return;
-      const clean = label?.trim();
-      if (clean && !state.knownNativeLabels.has(clean)) {
+      const clean = label?.replace(/\s+/g, ' ').trim();
+      if (
+        clean &&
+        !isHostRoleMenuLabel(clean) &&
+        !matchesHostLabel('viewUsage', clean) &&
+        !state.knownNativeLabels.has(clean)
+      ) {
         state.knownNativeLabels.add(clean);
+        learnedNativeLabel = true;
+      }
+    };
+    const recordNativeEffortGroupLabel = (label: string | null | undefined) => {
+      if (readOnly) return;
+      const clean = label?.replace(/\s+/g, ' ').trim();
+      if (
+        clean &&
+        !isHostRoleMenuLabel(clean) &&
+        !matchesHostLabel('viewUsage', clean) &&
+        !state.knownNativeEffortGroupLabels.has(clean)
+      ) {
+        state.knownNativeEffortGroupLabels.add(clean);
         learnedNativeLabel = true;
       }
     };
@@ -1783,17 +2091,27 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       }
     };
     for (const row of rows) {
-      if (row.closest('.agy-model-search-box, .agy-reasoning-control, .agy-reasoning-panel')) continue;
+      if (
+        row.closest(
+          '.agy-model-search-box, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel',
+        )
+      )
+        continue;
       if (!isOwnedByMenu(row, menu)) continue;
+      if (row.matches('[data-testid="model-selector-orchestrator"], [data-testid="agent-selector-submenu"]')) {
+        continue;
+      }
       const effortGroup = row.querySelector<HTMLElement>('[data-testid="model-selector-effort-group"]');
       if (effortGroup) {
-        recordNativeLabel(effortGroup.textContent);
+        recordNativeEffortGroupLabel(effortGroup.textContent);
         continue;
       }
       const hasPopup = row.getAttribute('aria-haspopup');
       if (hasPopup && hasPopup !== 'false') {
         const label = rowLeafLabel(row);
-        if (label && !matchesHostLabel('viewUsage', label)) recordNativeLabel(label);
+        if (label && !isHostRoleMenuLabel(label) && !matchesHostLabel('viewUsage', label)) {
+          recordNativeEffortGroupLabel(label);
+        }
       }
     }
     const baseLabelCounts = new Map<string, number>();
@@ -1826,7 +2144,12 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
         continue;
       }
       const label = rowLeafLabel(row);
-      if (label) unlabeledRows.push([row, label]);
+      if (!label) continue;
+      if (hasNativeRowLeadingIcon(row)) {
+        recordNativeLabel(label);
+        continue;
+      }
+      unlabeledRows.push([row, label]);
     }
     const unlabeledLabelSet = new Set(unlabeledRows.map(([, label]) => label));
     const consumedRows = new Set<HTMLElement>();
@@ -1974,9 +2297,18 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       : container.closest<HTMLElement>('[role="menu"], [role="listbox"]');
     for (const node of Array.from(container.querySelectorAll<HTMLElement>('*'))) {
       if (ownerMenu && !isOwnedByMenu(node, ownerMenu)) continue;
-      if (node.closest('.agy-model-search-box, .agy-reasoning-control, .agy-reasoning-panel')) continue;
-      if (node.tagName.toLowerCase() === 'svg' || node.children.length > 0) continue;
-      const text = (node.textContent || '').trim();
+      if (
+        node.closest(
+          '.agy-model-search-box, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel',
+        )
+      )
+        continue;
+      if (
+        node.tagName.toLowerCase() === 'svg' ||
+        Array.from(node.children).some((child) => !child.classList.contains('agy-picker-settings-btn'))
+      )
+        continue;
+      const text = readTextExcluding(node, (el) => el.classList.contains('agy-picker-settings-btn')).trim();
       if (text) return text;
     }
     return '';
@@ -1989,7 +2321,10 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
         isOwnedByMenu(node, menu) &&
         !node.parentElement?.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]') &&
         !node.closest(
-          '.agy-model-search-box, .agy-reasoning-control, .agy-reasoning-panel, [data-testid="model-selector-view-usage"]',
+          '.agy-model-search-box, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, ' +
+            '.agy-picker-group-row, .agy-picker-group-panel, ' +
+            '[data-testid="model-selector-view-usage"], [data-testid="model-selector-header-refresh"], ' +
+            '[data-testid="model-selector-add-custom-model"], [data-testid="model-selector-edit-custom-model"]',
         ) &&
         !matchesHostLabel('viewUsage', rowOriginalText(node)),
     );
@@ -2071,7 +2406,12 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     if (
       !pickerVisible(candidate) ||
       candidate.classList.contains('agy-reasoning-panel') ||
-      Boolean(candidate.closest('#agy-modal-overlay, #agy-custom-models-section, .agy-reasoning-panel'))
+      candidate.classList.contains('agy-picker-group-panel') ||
+      Boolean(
+        candidate.closest(
+          '#agy-modal-overlay, #agy-custom-models-section, .agy-reasoning-panel, .agy-picker-group-panel',
+        ),
+      )
     ) {
       return true;
     }
@@ -2119,25 +2459,31 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       return true;
     }
     const leaves = Array.from(candidate.querySelectorAll<HTMLElement>('*')).filter(
-      (node) => isOwnedByMenu(node, candidate) && !node.children.length,
+      (node) =>
+        isOwnedByMenu(node, candidate) &&
+        !node.closest('.agy-picker-settings-btn') &&
+        Array.from(node.children).every((child) => child.classList.contains('agy-picker-settings-btn')),
     );
-    const labels = leaves.map((node) => node.textContent?.trim() || '').filter(Boolean);
+    const labels = leaves
+      .map((node) => readTextExcluding(node, (el) => el.classList.contains('agy-picker-settings-btn')).trim())
+      .filter(Boolean);
     return (
       labels.slice(0, 2).some((label) => matchesHostLabel('model', label)) &&
       labels.some((label) => matchesHostLabel('viewUsage', label))
     );
   }
   function isRowNativeEffortTrigger(row: HTMLElement): boolean {
-    if (row.closest('.agy-reasoning-control, .agy-reasoning-panel')) return false;
+    if (row.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel'))
+      return false;
     if (!row.matches('[role="menuitem"], [role="menuitemradio"], [role="option"]')) return false;
     if (row.matches('[data-testid="model-selector-orchestrator"]')) return false;
     const effortGroup = row.querySelector<HTMLElement>('[data-testid="model-selector-effort-group"]');
     if (effortGroup && !effortGroup.closest('.agy-reasoning-control, .agy-reasoning-panel')) return true;
     if (row.getAttribute('aria-haspopup') !== 'menu') return false;
     const firstLeaf = findFirstMenuLeafText(row);
-    if (matchesHostLabel('viewUsage', firstLeaf) || ROLE_SUBMENU_LABEL_RE.test(firstLeaf)) return false;
+    if (matchesHostLabel('viewUsage', firstLeaf) || isHostRoleMenuLabel(firstLeaf)) return false;
     const text = rowOriginalText(row).trim();
-    if (matchesHostLabel('viewUsage', text) || ROLE_SUBMENU_LABEL_RE.test(text)) return false;
+    if (matchesHostLabel('viewUsage', text) || isHostRoleMenuLabel(text)) return false;
     return Array.from(row.querySelectorAll<HTMLElement>('span, div')).some(
       (el) =>
         !el.children.length &&
@@ -2166,7 +2512,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       if (trigger.matches('[data-testid="model-selector-orchestrator"]')) return true;
       if (
         trigger.matches('[role="menuitem"], [role="menuitemradio"]') &&
-        (ROLE_SUBMENU_LABEL_RE.test(findFirstMenuLeafText(trigger)) ||
+        (isHostRoleMenuLabel(findFirstMenuLeafText(trigger)) ||
           ROLE_SUBMENU_PREFIX_RE.test(rowOriginalText(trigger).trim()))
       ) {
         return true;
@@ -2209,13 +2555,20 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     const header = Array.from(menu.querySelectorAll<HTMLElement>('*')).find(
       (node) =>
         isOwnedByMenu(node, menu) &&
-        !node.children.length &&
+        !node.closest('.agy-picker-settings-btn') &&
+        Array.from(node.children).every((child) => child.classList.contains('agy-picker-settings-btn')) &&
         !node.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]') &&
-        matchesHostLabel('model', node.textContent),
+        matchesHostLabel(
+          'model',
+          readTextExcluding(node, (el) => el.classList.contains('agy-picker-settings-btn')),
+        ),
     );
     let box: HTMLElement | undefined;
     let input: HTMLInputElement | undefined;
     let empty: HTMLElement | undefined;
+    let settingsBtn: HTMLButtonElement | undefined;
+    let settingsBtnHost: HTMLElement | undefined;
+    let settingsBtnHostAttr: 'actions' | 'inline' | 'solo' | undefined;
     if (includeSearch) {
       box = element('div', 'agy-model-search-box');
       protectUiRoot(box);
@@ -2227,8 +2580,68 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       protectUiRoot(empty);
       empty.hidden = true;
       box.append(input);
-      (header || menu).insertAdjacentElement(header ? 'afterend' : 'afterbegin', box);
+      const headerContainer =
+        header?.parentElement &&
+        header.parentElement !== menu &&
+        header.parentElement.querySelector('[data-testid="model-selector-header-refresh"]')
+          ? header.parentElement
+          : header;
+      (headerContainer || menu).insertAdjacentElement(headerContainer ? 'afterend' : 'afterbegin', box);
       box.after(empty);
+
+      menu.querySelectorAll<HTMLElement>('.agy-picker-settings-btn').forEach((stale) => stale.remove());
+      const refreshBtn =
+        headerContainer?.querySelector<HTMLElement>('[data-testid="model-selector-header-refresh"]') ||
+        Array.from(menu.querySelectorAll<HTMLElement>('[data-testid="model-selector-header-refresh"]')).find((el) =>
+          isOwnedByMenu(el, menu),
+        );
+      const canMountBesideRefresh = Boolean(
+        refreshBtn?.parentElement &&
+        refreshBtn.parentElement !== menu &&
+        !refreshBtn.parentElement.hasAttribute('data-tooltip-id'),
+      );
+      if (canMountBesideRefresh || header) {
+        settingsBtn = element('button', 'agy-picker-settings-btn no-focus-ring') as HTMLButtonElement;
+        settingsBtn.type = 'button';
+        protectUiRoot(settingsBtn);
+        bindUiAttribute(settingsBtn, 'aria-label', message('picker.openModelSettings'));
+        attachTooltip(settingsBtn, message('picker.openModelSettings'));
+        settingsBtn.append(createSettingsIcon(14));
+        const activateModelSettings = (e: Event) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openModelSettingsFromPicker(menu, () => {
+            groupsController?.closeFlyout(false);
+            closeReasoningPanel(false);
+            hideUiTooltip();
+          });
+        };
+        for (const evt of ['pointerdown', 'mousedown', 'mouseup']) {
+          settingsBtn.addEventListener(evt, (e) => e.stopPropagation());
+        }
+        settingsBtn.addEventListener('click', activateModelSettings);
+        settingsBtn.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            activateModelSettings(e);
+          }
+        });
+        if (canMountBesideRefresh && refreshBtn?.parentElement) {
+          settingsBtnHost = refreshBtn.parentElement;
+          if (headerContainer && settingsBtnHost !== headerContainer) {
+            settingsBtnHost.dataset.agyPickerHeaderActions = 'true';
+            settingsBtnHostAttr = 'actions';
+          } else {
+            settingsBtnHost.dataset.agyPickerHeader = 'inline';
+            settingsBtnHostAttr = 'inline';
+          }
+          refreshBtn.after(settingsBtn);
+        } else if (header) {
+          settingsBtnHost = header;
+          settingsBtnHost.dataset.agyPickerHeader = 'solo';
+          settingsBtnHostAttr = 'solo';
+          header.append(settingsBtn);
+        }
+      }
     }
     const displays = new Map<HTMLElement, { value: string; priority: string }>();
     const items = () => menuItemRows(menu);
@@ -2243,17 +2656,24 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     let pickerModels: CustomModelEntry[] | null = cachedModels.length ? cachedModels : null;
     let activePanel: {
       row: HTMLElement;
-      valueNode: HTMLElement;
+      valueNode?: HTMLElement;
       trigger: HTMLElement;
       panel: HTMLElement;
       modelName: string;
       returnFocusTarget: HTMLElement;
+      selectTarget?: HTMLElement;
+      onClose?: () => void;
     } | null = null;
+    let groupsController: PickerGroupsMenuController | undefined;
     let hoverOpenTimer: ReturnType<typeof setTimeout> | undefined;
     let hoverOpenRow: HTMLElement | undefined;
     let hoverCloseTimer: ReturnType<typeof setTimeout> | undefined;
     let enterFrameOuter: number | undefined;
     let enterFrameInner: number | undefined;
+    let nativeEffortOpenSeq = 0;
+    let suppressingNativeProxyDepth = 0;
+    let pendingNativeEffort: { seq: number; realRow: HTMLElement; triggerRow: HTMLElement } | null = null;
+    let cancelPendingNativeEffortProxy: (() => void) | undefined;
     const rowDisposers = new Map<HTMLElement, () => void>();
     const setTriggerDisabled = (trigger: HTMLElement, disabled: boolean) => {
       if (trigger instanceof HTMLButtonElement) {
@@ -2273,13 +2693,9 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
         delete trigger.dataset.expanded;
       }
     };
-    const ensureBodyPanelZIndex = (panel: HTMLElement) => {
-      let maxZ = 0;
-      for (let node: HTMLElement | null = menu; node && node !== document.body; node = node.parentElement) {
-        const z = Number(window.getComputedStyle(node).zIndex);
-        if (Number.isFinite(z) && z > maxZ) maxZ = z;
-      }
-      if (maxZ >= 6000) panel.style.zIndex = String(maxZ + 1);
+    const positionReasoningPanel = (panel: HTMLElement, row: HTMLElement) => {
+      const anchorContainer = row.closest<HTMLElement>('.agy-picker-group-panel') || menu;
+      positionAnchoredFlyoutPanel(anchorContainer, row, panel, 176, 240);
     };
     const cancelHoverOpen = () => {
       if (hoverOpenTimer !== undefined) {
@@ -2367,47 +2783,18 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
         }
       }
     };
-    const positionReasoningPanel = (panel: HTMLElement, row: HTMLElement) => {
-      const margin = 8;
-      const gap = 0;
-      const menuRect = menu.getBoundingClientRect();
-      const rowRect = row.getBoundingClientRect();
-      const panelRect = panel.getBoundingClientRect();
-      const panelWidth = panel.offsetWidth > 0 ? panel.offsetWidth : panelRect.width > 0 ? panelRect.width : 176;
-      const panelHeight = panel.offsetHeight > 0 ? panel.offsetHeight : panelRect.height > 0 ? panelRect.height : 240;
-      const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 1024;
-      const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 768;
-      const rightX = menuRect.right + gap;
-      const leftX = menuRect.left - gap - panelWidth;
-      let side: 'right' | 'left' = 'right';
-      let left = rightX;
-      if (rightX + panelWidth <= viewportWidth - margin) {
-        side = 'right';
-        left = rightX;
-      } else if (leftX >= margin) {
-        side = 'left';
-        left = leftX;
-      } else {
-        side = viewportWidth - menuRect.right >= menuRect.left ? 'right' : 'left';
-        left = Math.max(margin, Math.min(viewportWidth - margin - panelWidth, side === 'right' ? rightX : leftX));
-      }
-      const maxHeight = Math.max(120, viewportHeight - margin * 2);
-      const effectiveHeight = Math.min(panelHeight, maxHeight);
-      const top = Math.max(margin, Math.min(viewportHeight - margin - effectiveHeight, rowRect.top - 5));
-      const nextLeft = `${Math.round(left)}px`;
-      const nextTop = `${Math.round(top)}px`;
-      const nextMaxHeight = `${Math.round(maxHeight)}px`;
-      if (panel.dataset.side !== side) panel.dataset.side = side;
-      if (panel.style.left !== nextLeft) panel.style.left = nextLeft;
-      if (panel.style.top !== nextTop) panel.style.top = nextTop;
-      if (panel.style.maxHeight !== nextMaxHeight) panel.style.maxHeight = nextMaxHeight;
-    };
     const closeReasoningPanel = (restoreFocus = false) => {
       cancelHoverOpen();
       cancelHoverClose();
       cancelEnterAnimation();
+      if (cancelPendingNativeEffortProxy) {
+        const cancelPending = cancelPendingNativeEffortProxy;
+        cancelPendingNativeEffortProxy = undefined;
+        pendingNativeEffort = null;
+        cancelPending();
+      }
       if (!activePanel) return;
-      const { row, trigger, panel, returnFocusTarget } = activePanel;
+      const { row, trigger, panel, returnFocusTarget, onClose } = activePanel;
       activePanel = null;
       delete row.dataset.agyEffortOpen;
       const popoverPanel = panel as HTMLElement & { hidePopover?: () => void };
@@ -2420,6 +2807,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       }
       panel.remove();
       setTriggerExpanded(trigger, false);
+      onClose?.();
       if (restoreFocus && returnFocusTarget.isConnected) returnFocusTarget.focus({ preventScroll: true });
     };
     const scheduleHoverClose = (relatedTarget: EventTarget | null) => {
@@ -2427,11 +2815,19 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       if (!activePanel || savingReasoning) return;
       const nextNode = relatedTarget instanceof Node ? relatedTarget : null;
       if (nextNode && (activePanel.panel.contains(nextNode) || activePanel.row.contains(nextNode))) return;
+      const fromGroupFlyout = Boolean(groupsController?.isInsideFlyout(activePanel.row));
       hoverCloseTimer = setTimeout(() => {
         hoverCloseTimer = undefined;
         if (!activePanel || savingReasoning) return;
         if (document.activeElement && activePanel.panel.contains(document.activeElement)) return;
         closeReasoningPanel(false);
+        if (
+          fromGroupFlyout &&
+          !groupsController?.isInsideFlyout(nextNode) &&
+          !groupsController?.isActiveGroupRow(nextNode)
+        ) {
+          groupsController?.scheduleHoverClose(relatedTarget);
+        }
       }, 160);
     };
     const saveReasoningEffort = async (
@@ -2442,6 +2838,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       trigger: HTMLElement,
       panel: HTMLElement,
       errorNode: HTMLElement,
+      selectTarget?: HTMLElement,
     ) => {
       if (savingReasoning) return;
       cancelHoverOpen();
@@ -2499,8 +2896,16 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
           if (trigger.isConnected) renderReasoningLabel(valueNode, trigger, updated);
           const isSameActivePanel = activePanel?.panel === panel;
           if (isSameActivePanel) {
+            const clickTarget = selectTarget || row;
             closeReasoningPanel(false);
-            if (pickerVisible(menu) && row.isConnected && pickerVisible(row)) {
+            if (selectTarget) {
+              groupsController?.rememberRowSelection(clickTarget);
+              groupsController?.closeFlyout(false);
+              if (pickerVisible(menu) && clickTarget.isConnected) {
+                clickTarget.click();
+              }
+            } else if (pickerVisible(menu) && row.isConnected && pickerVisible(row)) {
+              groupsController?.rememberRowSelection(row);
               row.click();
             }
           }
@@ -2533,43 +2938,44 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
         if (trigger.isConnected) setTriggerDisabled(trigger, false);
       }
     };
-    const openReasoningPanel = (
-      row: HTMLElement,
-      valueNode: HTMLElement,
-      trigger: HTMLElement,
-      modelName: string,
-      focusOption: boolean,
-      returnFocusTarget: HTMLElement,
-    ) => {
-      if (savingReasoning) return;
-      cancelHoverOpen();
-      cancelHoverClose();
-      if (activePanel?.row === row) {
-        activePanel.returnFocusTarget = returnFocusTarget;
-        if (focusOption) {
-          const currentButtons = Array.from(
-            activePanel.panel.querySelectorAll<HTMLButtonElement>('.agy-reasoning-option'),
-          );
-          const target = currentButtons.find((btn) => btn.getAttribute('aria-checked') === 'true') || currentButtons[0];
-          target?.focus({ preventScroll: true });
-        }
-        return;
-      }
-      closeAllReasoningPanels(menu);
-      closeReasoningPanel(false);
-      const entry = pickerModels?.find((item) => item.name === modelName);
-      if (!entry) return;
-      const currentEffort = typeof entry.reasoningEffort === 'string' ? entry.reasoningEffort.trim() : '';
+    interface GlassEffortOptionSpec {
+      effort: string;
+      label: UiText;
+      selected: boolean;
+      disabled?: boolean;
+      onSelect: (ctx: { panel: HTMLElement; errorNode?: HTMLElement }) => void;
+    }
+    const focusActivePanelOption = () => {
+      if (!activePanel) return;
+      const currentButtons = Array.from(
+        activePanel.panel.querySelectorAll<HTMLButtonElement>('.agy-reasoning-option'),
+      ).filter((btn) => !btn.disabled);
+      const target = currentButtons.find((btn) => btn.getAttribute('aria-checked') === 'true') || currentButtons[0];
+      target?.focus({ preventScroll: true });
+    };
+    const mountGlassEffortPanel = (spec: {
+      row: HTMLElement;
+      valueNode?: HTMLElement;
+      trigger: HTMLElement;
+      modelName: string;
+      ariaTitleModel: string;
+      headerTitle: UiText;
+      infoIconSvg: SVGSVGElement;
+      checkIconSource: HTMLElement;
+      options: GlassEffortOptionSpec[];
+      includeErrorNode?: boolean;
+      focusOption: boolean;
+      returnFocusTarget: HTMLElement;
+      selectTarget?: HTMLElement;
+      onClose?: () => void;
+    }) => {
+      const { row, trigger } = spec;
       const panel = element('div', 'agy-overlay surface-glass animate-slideIn agy-reasoning-panel');
       protectUiRoot(panel);
       panel.style.position = 'fixed';
       panel.setAttribute('role', 'menu');
       panel.setAttribute('data-open', '');
-      bindUiAttribute(
-        panel,
-        'aria-label',
-        message('picker.thinkingEffortForTitle', { model: entry.displayName || entry.name }),
-      );
+      bindUiAttribute(panel, 'aria-label', message('picker.thinkingEffortForTitle', { model: spec.ariaTitleModel }));
       const prefersReducedMotion = Boolean(
         typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
       );
@@ -2589,16 +2995,16 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       }
       panel.addEventListener('mouseenter', cancelHoverClose);
       panel.addEventListener('mouseleave', (e) => scheduleHoverClose(e.relatedTarget));
+
       const panelHeader = element('div', 'agy-reasoning-header');
-      const headerTitle = element('span', '', message('picker.thinkingEffort'));
+      const headerTitle = element('span', '', spec.headerTitle);
       const tooltipId = `agy-reasoning-tooltip-${sessionId}`;
       const infoIcon = element('button', 'agy-reasoning-info no-focus-ring');
       infoIcon.type = 'button';
       bindUiAttribute(infoIcon, 'aria-label', message('picker.aboutThinkingEffort'));
       infoIcon.setAttribute('aria-expanded', 'false');
       infoIcon.setAttribute('aria-describedby', tooltipId);
-      const iconSource = hasNativeModelEffortRow(menu) ? menu : fallbackStyleMenu() || menu;
-      infoIcon.append(createInfoIcon(iconSource));
+      infoIcon.append(spec.infoIconSvg);
       const infoTooltip = element(
         'div',
         'agy-overlay surface-glass agy-reasoning-tooltip',
@@ -2645,29 +3051,35 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
         }
       });
       panelHeader.append(headerTitle, infoIcon, infoTooltip);
+
       const optionsWrap = element('div', 'agy-reasoning-options');
-      const errorNode = element('div', 'agy-reasoning-error');
-      errorNode.setAttribute('role', 'status');
-      errorNode.setAttribute('aria-live', 'polite');
+      const errorNode = spec.includeErrorNode ? element('div', 'agy-reasoning-error') : undefined;
+      if (errorNode) {
+        errorNode.setAttribute('role', 'status');
+        errorNode.setAttribute('aria-live', 'polite');
+      }
       const optionButtons: HTMLButtonElement[] = [];
-      for (const [value, caption] of reasoningUiOptions(entry, state.providersCache)) {
-        const isSelected = currentEffort === value;
-        const optionButton = element('button', 'agy-overlay-item agy-reasoning-option no-focus-ring');
+      for (const opt of spec.options) {
+        const optionButton = element(
+          'button',
+          'agy-overlay-item agy-reasoning-option no-focus-ring',
+        ) as HTMLButtonElement;
         optionButton.type = 'button';
         optionButton.setAttribute('role', 'menuitemradio');
-        optionButton.dataset.effort = value;
-        optionButton.setAttribute('aria-checked', String(isSelected));
-        const optionLabel = value || entry.defaultReasoningEffort ? caption : message('common.effortDefault');
-        const labelSpan = element('span', 'agy-reasoning-option-label', optionLabel);
+        optionButton.dataset.effort = opt.effort;
+        optionButton.setAttribute('aria-checked', String(opt.selected));
+        if (opt.disabled) optionButton.disabled = true;
+        const labelSpan = element('span', 'agy-reasoning-option-label', opt.label);
         const checkSpan = element('span', 'agy-reasoning-check');
         checkSpan.setAttribute('aria-hidden', 'true');
-        checkSpan.dataset.selected = String(isSelected);
-        if (isSelected) checkSpan.append(createCheckIcon(iconSource));
+        checkSpan.dataset.selected = String(opt.selected);
+        if (opt.selected) checkSpan.append(createCheckIcon(spec.checkIconSource));
         optionButton.append(labelSpan, checkSpan);
         const activate = (e: Event) => {
           e.preventDefault();
           e.stopPropagation();
-          void saveReasoningEffort(modelName, value, row, valueNode, trigger, panel, errorNode);
+          if (opt.disabled) return;
+          opt.onSelect({ panel, errorNode });
         };
         optionButton.addEventListener('click', activate);
         optionButton.addEventListener('keydown', (e) => {
@@ -2676,6 +3088,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
         optionButtons.push(optionButton);
         optionsWrap.append(optionButton);
       }
+
       panel.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && tooltipPinned) {
           e.preventDefault();
@@ -2692,27 +3105,30 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
           closeReasoningPanel(true);
           return;
         }
-        if (
-          (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') &&
-          optionButtons.length
-        ) {
+        const focusable = optionButtons.filter((btn) => !btn.disabled);
+        if ((e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') && focusable.length) {
           e.preventDefault();
           e.stopPropagation();
           if (e.key === 'Home') {
-            optionButtons[0]?.focus({ preventScroll: true });
+            focusable[0]?.focus({ preventScroll: true });
             return;
           }
           if (e.key === 'End') {
-            optionButtons[optionButtons.length - 1]?.focus({ preventScroll: true });
+            focusable[focusable.length - 1]?.focus({ preventScroll: true });
             return;
           }
-          const currentIndex = optionButtons.indexOf(document.activeElement as HTMLButtonElement);
+          const currentIndex = focusable.indexOf(document.activeElement as HTMLButtonElement);
           const delta = e.key === 'ArrowDown' ? 1 : -1;
-          const nextIndex = currentIndex < 0 ? 0 : (currentIndex + delta + optionButtons.length) % optionButtons.length;
-          optionButtons[nextIndex]?.focus({ preventScroll: true });
+          const nextIndex = currentIndex < 0 ? 0 : (currentIndex + delta + focusable.length) % focusable.length;
+          focusable[nextIndex]?.focus({ preventScroll: true });
         }
       });
-      panel.append(panelHeader, optionsWrap, errorNode);
+
+      if (errorNode) {
+        panel.append(panelHeader, optionsWrap, errorNode);
+      } else {
+        panel.append(panelHeader, optionsWrap);
+      }
       if (showPopover) {
         menu.append(panel);
       } else {
@@ -2732,12 +3148,21 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
         }
       }
       if (panel.parentElement === document.body) {
-        ensureBodyPanelZIndex(panel);
+        ensureBodyPanelZIndex(menu, panel);
       }
       positionReasoningPanel(panel, row);
       setTriggerExpanded(trigger, true);
       row.dataset.agyEffortOpen = 'true';
-      activePanel = { row, valueNode, trigger, panel, modelName, returnFocusTarget };
+      activePanel = {
+        row,
+        valueNode: spec.valueNode,
+        trigger,
+        panel,
+        modelName: spec.modelName,
+        returnFocusTarget: spec.returnFocusTarget,
+        selectTarget: spec.selectTarget,
+        onClose: spec.onClose,
+      };
       if (!prefersReducedMotion) {
         void panel.offsetWidth;
         if (typeof window.requestAnimationFrame === 'function') {
@@ -2755,17 +3180,421 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
           panel.removeAttribute('data-starting-style');
         }
       }
-      if (focusOption) {
-        const initialFocus =
-          optionButtons.find((btn) => btn.getAttribute('aria-checked') === 'true') || optionButtons[0];
-        initialFocus?.focus({ preventScroll: true });
+      if (spec.focusOption) {
+        focusActivePanelOption();
       }
+    };
+    const openReasoningPanel = (
+      row: HTMLElement,
+      valueNode: HTMLElement,
+      trigger: HTMLElement,
+      modelName: string,
+      focusOption: boolean,
+      returnFocusTarget: HTMLElement,
+      selectTarget?: HTMLElement,
+    ) => {
+      if (savingReasoning) return;
+      cancelHoverOpen();
+      cancelHoverClose();
+      if (activePanel?.row === row) {
+        activePanel.returnFocusTarget = returnFocusTarget;
+        if (focusOption) focusActivePanelOption();
+        return;
+      }
+      closeAllReasoningPanels(menu);
+      closeReasoningPanel(false);
+      const entry = pickerModels?.find((item) => item.name === modelName);
+      if (!entry) return;
+      const currentEffort = typeof entry.reasoningEffort === 'string' ? entry.reasoningEffort.trim() : '';
+      const iconSource = hasNativeModelEffortRow(menu) ? menu : fallbackStyleMenu() || menu;
+      mountGlassEffortPanel({
+        row,
+        valueNode,
+        trigger,
+        modelName,
+        ariaTitleModel: entry.displayName || entry.name,
+        headerTitle: message('picker.thinkingEffort'),
+        infoIconSvg: createInfoIcon(iconSource),
+        checkIconSource: iconSource,
+        options: reasoningUiOptions(entry, state.providersCache).map(([value, caption]) => ({
+          effort: value,
+          label: value || entry.defaultReasoningEffort ? caption : message('common.effortDefault'),
+          selected: currentEffort === value,
+          onSelect: ({ panel, errorNode }) => {
+            if (!errorNode) return;
+            void saveReasoningEffort(modelName, value, row, valueNode, trigger, panel, errorNode, selectTarget);
+          },
+        })),
+        includeErrorNode: true,
+        focusOption,
+        returnFocusTarget,
+        selectTarget,
+      });
     };
     const toggleReasoningPanel = (
       row: HTMLElement,
       valueNode: HTMLElement,
       trigger: HTMLElement,
       modelName: string,
+      returnFocusTarget: HTMLElement,
+      selectTarget?: HTMLElement,
+    ) => {
+      cancelHoverOpen();
+      if (activePanel?.row === row) {
+        activePanel.returnFocusTarget = returnFocusTarget;
+        closeReasoningPanel(true);
+        return;
+      }
+      openReasoningPanel(row, valueNode, trigger, modelName, true, returnFocusTarget, selectTarget);
+    };
+    const resolveNativeEffortPositioner = (popup: HTMLElement): HTMLElement => {
+      const parent = popup.parentElement;
+      if (
+        parent &&
+        parent !== document.body &&
+        parent !== menu &&
+        (parent.style.position === 'fixed' ||
+          parent.style.position === 'absolute' ||
+          parent.classList.contains('z-[6000]') ||
+          parent.hasAttribute('data-side'))
+      ) {
+        return parent;
+      }
+      return popup;
+    };
+    const isNativeEffortOptionItem = (node: HTMLElement, popup: HTMLElement): boolean =>
+      isOwnedByMenu(node, popup) &&
+      !node.closest('.agy-reasoning-panel, .agy-picker-group-panel') &&
+      Boolean(
+        node.querySelector(
+          '[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]',
+        ) || rowOriginalText(node).trim(),
+      );
+    const readNativeEffortOptions = (
+      popup: HTMLElement,
+    ): Array<{ label: string; effort: string; selected: boolean; disabled: boolean; element: HTMLElement }> => {
+      const result: Array<{
+        label: string;
+        effort: string;
+        selected: boolean;
+        disabled: boolean;
+        element: HTMLElement;
+      }> = [];
+      const optionNodes = Array.from(
+        popup.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"], [role="option"]'),
+      ).filter((node) => isNativeEffortOptionItem(node, popup));
+      for (const opt of optionNodes) {
+        const labelEl = opt.querySelector<HTMLElement>(
+          '[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]',
+        );
+        const label = (labelEl?.textContent || rowOriginalText(opt)).replace(/\s+/g, ' ').trim();
+        if (!label) continue;
+        const effort = labelEl?.getAttribute('data-effort')?.trim() || label.toLowerCase();
+        const selected =
+          opt.getAttribute('aria-checked') === 'true' ||
+          opt.getAttribute('aria-selected') === 'true' ||
+          opt.hasAttribute('data-checked') ||
+          opt.getAttribute('data-state') === 'checked' ||
+          opt.classList.contains('text-foreground') ||
+          Boolean(opt.querySelector('[data-testid="menu-item-check"]'));
+        const disabled =
+          opt.getAttribute('aria-disabled') === 'true' ||
+          opt.hasAttribute('disabled') ||
+          opt.getAttribute('data-disabled') === '' ||
+          opt.getAttribute('data-disabled') === 'true';
+        result.push({ label, effort, selected, disabled, element: opt });
+      }
+      return result;
+    };
+    const findNativeEffortPopup = (
+      realRow: HTMLElement,
+      preexistingPopups: Set<HTMLElement>,
+      onlyLinked = false,
+    ): HTMLElement | null => {
+      const isCandidate = (el: HTMLElement | null): el is HTMLElement =>
+        Boolean(
+          el &&
+          el.isConnected &&
+          el !== menu &&
+          !el.classList.contains('agy-reasoning-panel') &&
+          !el.classList.contains('agy-picker-group-panel') &&
+          el.matches('[role="menu"], [role="listbox"]') &&
+          !el.hasAttribute('hidden') &&
+          el.getAttribute('aria-hidden') !== 'true' &&
+          !el.hasAttribute('data-closed') &&
+          el.getAttribute('data-state') !== 'closed',
+        );
+      const controlsId = realRow.getAttribute('aria-controls')?.trim();
+      if (controlsId) {
+        for (const id of controlsId.split(/\s+/)) {
+          const controlled = id ? document.getElementById(id) : null;
+          if (isCandidate(controlled) && readNativeEffortOptions(controlled).length > 0) {
+            return controlled;
+          }
+        }
+      }
+      if (realRow.id) {
+        const byLabelledBy = Array.from(document.querySelectorAll<HTMLElement>('[role="menu"][aria-labelledby]')).find(
+          (el) =>
+            isCandidate(el) &&
+            el.getAttribute('aria-labelledby')?.split(/\s+/).includes(realRow.id) &&
+            readNativeEffortOptions(el).length > 0,
+        );
+        if (byLabelledBy) return byLabelledBy;
+      }
+      if (onlyLinked) return null;
+      const newlyMounted = Array.from(document.querySelectorAll<HTMLElement>('[role="menu"], [role="listbox"]')).find(
+        (el) =>
+          isCandidate(el) &&
+          !preexistingPopups.has(el) &&
+          Boolean(
+            el.querySelector(
+              '[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]',
+            ),
+          ) &&
+          readNativeEffortOptions(el).length > 0,
+      );
+      return newlyMounted || null;
+    };
+    const closeNativeEffortPopup = (nativePopup: HTMLElement, proxyTarget: HTMLElement) => {
+      suppressingNativeProxyDepth++;
+      try {
+        if (nativePopup.isConnected) {
+          nativePopup.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', bubbles: true, cancelable: true }),
+          );
+        }
+      } catch {
+        /* ignore synthetic keydown error */
+      } finally {
+        suppressingNativeProxyDepth = Math.max(0, suppressingNativeProxyDepth - 1);
+        if (proxyTarget.dataset.agyNativeEffortProxy === 'hidden') {
+          delete proxyTarget.dataset.agyNativeEffortProxy;
+        }
+      }
+    };
+    const dispatchNativeEffortOpenTrigger = (realRow: HTMLElement, useHoverFallback = false) => {
+      suppressingNativeProxyDepth++;
+      try {
+        if (useHoverFallback) {
+          realRow.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, cancelable: false }));
+          realRow.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false, cancelable: false }));
+          realRow.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: false }));
+          return;
+        }
+        const pointerDown =
+          typeof PointerEvent === 'function'
+            ? new PointerEvent('pointerdown', { pointerType: 'touch', button: 0, bubbles: true, cancelable: true })
+            : (() => {
+                const ev = new Event('pointerdown', { bubbles: true, cancelable: true });
+                try {
+                  Object.defineProperty(ev, 'pointerType', { value: 'touch' });
+                  Object.defineProperty(ev, 'button', { value: 0 });
+                } catch {
+                  /* ignore non-configurable */
+                }
+                return ev;
+              })();
+        realRow.dispatchEvent(pointerDown);
+        realRow.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+        const pointerCancel =
+          typeof PointerEvent === 'function'
+            ? new PointerEvent('pointercancel', { pointerType: 'touch', bubbles: true })
+            : new Event('pointercancel', { bubbles: true });
+        realRow.dispatchEvent(pointerCancel);
+      } catch {
+        /* ignore synthetic trigger error */
+      } finally {
+        suppressingNativeProxyDepth = Math.max(0, suppressingNativeProxyDepth - 1);
+      }
+    };
+    const mountNativeEffortMirrorPanel = (
+      row: HTMLElement,
+      realRow: HTMLElement,
+      displayName: string,
+      trigger: HTMLElement,
+      focusOption: boolean,
+      returnFocusTarget: HTMLElement,
+      nativePopup: HTMLElement,
+    ) => {
+      const options = readNativeEffortOptions(nativePopup);
+      const proxyTarget = resolveNativeEffortPositioner(nativePopup);
+      proxyTarget.dataset.agyNativeEffortProxy = 'hidden';
+      if (!options.length) {
+        closeNativeEffortPopup(nativePopup, proxyTarget);
+        return;
+      }
+      const nativeHeaderText = nativePopup
+        .querySelector<HTMLElement>('[data-testid="model-selector-effort-header"]')
+        ?.textContent?.trim();
+      const iconSource = hasNativeModelEffortRow(menu) ? menu : fallbackStyleMenu() || menu;
+      const nativeEffortInfoIcon = nativePopup.querySelector('[data-testid="model-selector-effort-info"] svg')
+        ? createInfoIcon(nativePopup)
+        : null;
+      mountGlassEffortPanel({
+        row,
+        trigger,
+        modelName: `native:${displayName}`,
+        ariaTitleModel: displayName,
+        headerTitle: nativeHeaderText || message('picker.thinkingEffort'),
+        infoIconSvg: nativeEffortInfoIcon || createInfoIcon(iconSource),
+        checkIconSource: iconSource,
+        options: options.map((opt) => ({
+          effort: opt.effort,
+          label: opt.label,
+          selected: opt.selected,
+          disabled: opt.disabled,
+          onSelect: () => {
+            groupsController?.rememberRowSelection(realRow);
+            if (opt.element.isConnected) {
+              suppressingNativeProxyDepth++;
+              try {
+                opt.element.click();
+              } finally {
+                suppressingNativeProxyDepth = Math.max(0, suppressingNativeProxyDepth - 1);
+              }
+            }
+            closeReasoningPanel(false);
+            groupsController?.closeFlyout(false);
+          },
+        })),
+        focusOption,
+        returnFocusTarget,
+        selectTarget: realRow,
+        onClose: () => {
+          closeNativeEffortPopup(nativePopup, proxyTarget);
+        },
+      });
+    };
+    const openNativeEffortPanel = (
+      row: HTMLElement,
+      realRow: HTMLElement,
+      displayName: string,
+      trigger: HTMLElement,
+      focusOption: boolean,
+      returnFocusTarget: HTMLElement,
+    ) => {
+      if (savingReasoning || disposed || !realRow.isConnected) return;
+      cancelHoverOpen();
+      cancelHoverClose();
+      if (activePanel?.row === row) {
+        activePanel.returnFocusTarget = returnFocusTarget;
+        if (focusOption) focusActivePanelOption();
+        return;
+      }
+      closeAllReasoningPanels(menu);
+      closeReasoningPanel(false);
+      const openSeq = ++nativeEffortOpenSeq;
+      const preexistingPopups = new Set(
+        Array.from(document.querySelectorAll<HTMLElement>('[role="menu"], [role="listbox"]')),
+      );
+      const alreadyOpen = findNativeEffortPopup(realRow, preexistingPopups, true);
+      if (alreadyOpen) {
+        mountNativeEffortMirrorPanel(row, realRow, displayName, trigger, focusOption, returnFocusTarget, alreadyOpen);
+        return;
+      }
+
+      let settled = false;
+      let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+      let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+      let pendingObserver: MutationObserver | undefined;
+      const attempt = { seq: openSeq, realRow, triggerRow: row };
+      pendingNativeEffort = attempt;
+
+      const finishPending = (cancelledBeforeMount: boolean) => {
+        if (settled) return;
+        settled = true;
+        pendingObserver?.disconnect();
+        pendingObserver = undefined;
+        if (fallbackTimer !== undefined) {
+          clearTimeout(fallbackTimer);
+          fallbackTimer = undefined;
+        }
+        if (timeoutTimer !== undefined) {
+          clearTimeout(timeoutTimer);
+          timeoutTimer = undefined;
+        }
+        if (pendingNativeEffort === attempt) {
+          pendingNativeEffort = null;
+          cancelPendingNativeEffortProxy = undefined;
+        }
+        if (cancelledBeforeMount && typeof queueMicrotask === 'function') {
+          queueMicrotask(() => {
+            if (activePanel?.selectTarget === realRow || pendingNativeEffort?.realRow === realRow) return;
+            const stray =
+              findNativeEffortPopup(realRow, preexistingPopups, true) ||
+              (!activePanel && !pendingNativeEffort ? findNativeEffortPopup(realRow, preexistingPopups, false) : null);
+            if (stray) {
+              closeNativeEffortPopup(stray, resolveNativeEffortPositioner(stray));
+            }
+          });
+        }
+      };
+      cancelPendingNativeEffortProxy = () => finishPending(true);
+
+      const tryResolve = (): boolean => {
+        if (
+          settled ||
+          disposed ||
+          openSeq !== nativeEffortOpenSeq ||
+          !row.isConnected ||
+          !realRow.isConnected ||
+          !pickerVisible(menu)
+        ) {
+          finishPending(true);
+          return true;
+        }
+        const popup = findNativeEffortPopup(realRow, preexistingPopups);
+        if (!popup) return false;
+        const proxyTarget = resolveNativeEffortPositioner(popup);
+        proxyTarget.dataset.agyNativeEffortProxy = 'hidden';
+        finishPending(false);
+        mountNativeEffortMirrorPanel(row, realRow, displayName, trigger, focusOption, returnFocusTarget, popup);
+        return true;
+      };
+
+      pendingObserver = new MutationObserver(() => {
+        tryResolve();
+      });
+      if (document.body) {
+        pendingObserver.observe(document.body, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['aria-controls', 'aria-expanded', 'data-open'],
+        });
+      }
+
+      dispatchNativeEffortOpenTrigger(realRow, false);
+      if (tryResolve()) return;
+
+      fallbackTimer = setTimeout(() => {
+        fallbackTimer = undefined;
+        if (settled) return;
+        if (
+          disposed ||
+          openSeq !== nativeEffortOpenSeq ||
+          !row.isConnected ||
+          !realRow.isConnected ||
+          !pickerVisible(menu)
+        ) {
+          finishPending(true);
+          return;
+        }
+        dispatchNativeEffortOpenTrigger(realRow, true);
+        tryResolve();
+      }, 80);
+
+      timeoutTimer = setTimeout(() => {
+        timeoutTimer = undefined;
+        finishPending(true);
+      }, 280);
+    };
+    const toggleNativeEffortPanel = (
+      row: HTMLElement,
+      realRow: HTMLElement,
+      displayName: string,
+      trigger: HTMLElement,
       returnFocusTarget: HTMLElement,
     ) => {
       cancelHoverOpen();
@@ -2774,7 +3603,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
         closeReasoningPanel(true);
         return;
       }
-      openReasoningPanel(row, valueNode, trigger, modelName, true, returnFocusTarget);
+      openNativeEffortPanel(row, realRow, displayName, trigger, true, returnFocusTarget);
     };
     const sampleStyle = (): NativeEffortStyle => {
       const own = sampleNativeMutedEffortStyle(menu);
@@ -3039,11 +3868,18 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       if (hoverOpenRow && otherItem && otherItem !== hoverOpenRow && !hoverOpenRow.contains(target)) {
         cancelHoverOpen();
       }
-      if (!activePanel || activePanel.panel.contains(target) || activePanel.row.contains(target)) return;
+      if (
+        !activePanel ||
+        activePanel.panel.contains(target) ||
+        activePanel.row.contains(target) ||
+        (groupsController?.isInsideFlyout(activePanel.row) && groupsController.isActiveGroupRow(target))
+      ) {
+        return;
+      }
       if (otherItem && otherItem !== activePanel.row) closeReasoningPanel(false);
     };
     const onDocumentPointerDown = (e: Event) => {
-      if (savingReasoning) return;
+      if (savingReasoning || suppressingNativeProxyDepth > 0) return;
       const target = e.target instanceof Node ? e.target : null;
       if (hoverOpenRow && (!target || !hoverOpenRow.contains(target))) cancelHoverOpen();
       if (!activePanel) return;
@@ -3051,6 +3887,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       closeReasoningPanel(false);
     };
     const onViewportChange = () => {
+      groupsController?.repositionFlyout();
       if (!activePanel) return;
       if (!activePanel.row.isConnected || !pickerVisible(activePanel.row) || !pickerVisible(menu)) {
         closeReasoningPanel(false);
@@ -3058,6 +3895,41 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       }
       positionReasoningPanel(activePanel.panel, activePanel.row);
     };
+    if (includeSearch) {
+      groupsController = createPickerGroupsMenuController({
+        state,
+        menu,
+        header,
+        initialConfig: currentCachedPickerGroups(),
+        pickerVisible,
+        isReasoningPanelActiveForFlyout: (node, includePending = false) => {
+          if (node) return Boolean(activePanel && activePanel.panel.contains(node));
+          if (activePanel) return Boolean(activePanel.row.closest('.agy-picker-group-panel'));
+          if (includePending && pendingNativeEffort) {
+            return Boolean(pendingNativeEffort.triggerRow.closest('.agy-picker-group-panel'));
+          }
+          return false;
+        },
+        isSavingReasoning: () => savingReasoning,
+        isSuppressingProxyEvents: () => suppressingNativeProxyDepth > 0,
+        onCloseReasoningPanel: closeReasoningPanel,
+        onOpenMemberReasoning: (memberRow, realRow, entry, valueNode, trigger, focusOption, returnFocusTarget) => {
+          openReasoningPanel(memberRow, valueNode, trigger, entry.name, focusOption, returnFocusTarget, realRow);
+        },
+        onToggleMemberReasoning: (memberRow, realRow, entry, valueNode, trigger, returnFocusTarget) => {
+          toggleReasoningPanel(memberRow, valueNode, trigger, entry.name, returnFocusTarget, realRow);
+        },
+        onOpenMemberNativeEffort: (memberRow, realRow, displayName, trigger, focusOption, returnFocusTarget) => {
+          openNativeEffortPanel(memberRow, realRow, displayName, trigger, focusOption, returnFocusTarget);
+        },
+        onToggleMemberNativeEffort: (memberRow, realRow, displayName, trigger, returnFocusTarget) => {
+          toggleNativeEffortPanel(memberRow, realRow, displayName, trigger, returnFocusTarget);
+        },
+        onScheduleReasoningHoverClose: scheduleHoverClose,
+        onCancelReasoningHoverClose: cancelHoverClose,
+        isReasoningOpenForRow: (memberRow) => activePanel?.row === memberRow,
+      });
+    }
     menu.addEventListener('mouseover', onMenuMouseOver);
     document.addEventListener('pointerdown', onDocumentPointerDown);
     window.addEventListener('resize', onViewportChange);
@@ -3067,20 +3939,36 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       for (const node of Array.from(displays.keys())) {
         if (!node.isConnected) displays.delete(node);
       }
+      const realRows = items();
+      const query = input ? input.value.trim().toLowerCase() : '';
+      if (groupsController) {
+        const matchedAllCustom = pickerModels
+          ? matchPickerRows(realRows, pickerModels, menu, { readOnly: true, includeNonReasoning: true })
+          : new Map<HTMLElement, CustomModelEntry>();
+        groupsController.sync(query, realRows, matchedAllCustom, pickerModels !== null);
+      }
       if (input && empty) {
-        const query = input.value.trim().toLowerCase();
         let matches = 0;
-        for (const node of items()) {
-          const matched = !query || rowOriginalText(node).toLowerCase().includes(query);
+        for (const node of realRows) {
+          const rowGroup = groupsController?.getRowGroup(node);
+          const matched = !query
+            ? !rowGroup
+            : rowOriginalText(node).toLowerCase().includes(query) ||
+              Boolean(rowGroup && rowGroup.name.toLowerCase().includes(query));
           if (matched) {
+            delete node.dataset.agyGroupedHidden;
             if (displays.has(node)) restore(node);
             if (pickerVisible(node)) matches++;
-          } else if (!displays.has(node)) {
-            displays.set(node, {
-              value: node.style.getPropertyValue('display'),
-              priority: node.style.getPropertyPriority('display'),
-            });
-            node.style.setProperty('display', 'none', 'important');
+          } else {
+            if (!query && rowGroup) node.dataset.agyGroupedHidden = 'true';
+            else delete node.dataset.agyGroupedHidden;
+            if (!displays.has(node)) {
+              displays.set(node, {
+                value: node.style.getPropertyValue('display'),
+                priority: node.style.getPropertyPriority('display'),
+              });
+              node.style.setProperty('display', 'none', 'important');
+            }
           }
         }
         const hidden = !query || matches > 0;
@@ -3110,12 +3998,26 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
           update();
         } else if (event.key === 'Enter' || event.key === 'ArrowDown') {
           event.preventDefault();
-          const first = items().find(
-            (node) =>
-              pickerVisible(node) &&
-              node.getAttribute('aria-disabled') !== 'true' &&
-              !(node as HTMLButtonElement).disabled,
-          );
+          const candidates =
+            !searchInput.value.trim() && groupsController
+              ? Array.from(
+                  menu.querySelectorAll<HTMLElement>(
+                    '[role="menuitem"], [role="menuitemradio"], [role="option"], button',
+                  ),
+                ).filter(
+                  (node) =>
+                    (node.classList.contains('agy-picker-group-row') || items().includes(node)) &&
+                    pickerVisible(node) &&
+                    node.getAttribute('aria-disabled') !== 'true' &&
+                    !(node as HTMLButtonElement).disabled,
+                )
+              : items().filter(
+                  (node) =>
+                    pickerVisible(node) &&
+                    node.getAttribute('aria-disabled') !== 'true' &&
+                    !(node as HTMLButtonElement).disabled,
+                );
+          const first = candidates[0];
           if (event.key === 'Enter') first?.click();
           else first?.focus();
         }
@@ -3124,8 +4026,12 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     const setModels = (models: CustomModelEntry[]) => {
       if (disposed || !pickerVisible(menu)) return;
       pickerModels = models.filter((entry) => entry && entry.enabled !== false);
-      syncReasoningControls(true);
-      if (includeSearch) syncOrchestratorSummaryRow(menu, pickerModels);
+      update();
+    };
+    const setGroups = (nextConfig: PickerGroupsConfig) => {
+      if (disposed || !pickerVisible(menu) || !groupsController) return;
+      groupsController.setGroups(nextConfig);
+      update();
     };
     const refresh = async () => {
       const models = await getCustomModelsForInjection();
@@ -3138,6 +4044,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       includeSearch,
       update,
       setModels,
+      setGroups,
       refresh,
       closePanel: closeReasoningPanel,
       cleanup: () => {
@@ -3147,6 +4054,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
           focusTimer = undefined;
         }
         closeReasoningPanel(false);
+        groupsController?.cleanup();
         menu.removeEventListener('mouseover', onMenuMouseOver);
         document.removeEventListener('pointerdown', onDocumentPointerDown);
         window.removeEventListener('resize', onViewportChange);
@@ -3156,6 +4064,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
         for (const dispose of accessoryDisposers.values()) dispose();
         accessoryDisposers.clear();
         for (const node of Array.from(displays.keys())) {
+          delete node.dataset.agyGroupedHidden;
           if (node.isConnected) restore(node);
           else displays.delete(node);
         }
@@ -3165,15 +4074,25 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
         }
         box?.remove();
         empty?.remove();
+        if (settingsBtn) {
+          hideUiTooltip();
+          settingsBtn.remove();
+        }
+        if (settingsBtnHost) {
+          if (settingsBtnHostAttr === 'actions') delete settingsBtnHost.dataset.agyPickerHeaderActions;
+          else if (settingsBtnHostAttr) delete settingsBtnHost.dataset.agyPickerHeader;
+        }
       },
     };
-    // Mount reasoning controls synchronously from warm cache to eliminate visible pop-in flicker.
-    if (pickerModels) {
-      syncReasoningControls();
-      if (includeSearch) syncOrchestratorSummaryRow(menu, pickerModels);
+    // Mount reasoning controls & groups synchronously from warm cache to eliminate visible pop-in flicker.
+    if (pickerModels || (includeSearch && currentCachedPickerGroups().groups.length)) {
+      update();
     }
     if (!state.customModelsCache.ts || Date.now() - state.customModelsCache.ts >= 30_000) {
       void refresh();
+    }
+    if (includeSearch && (!pickerGroupsCacheTs || Date.now() - pickerGroupsCacheTs >= 30_000)) {
+      void getPickerGroupsForInjection();
     }
     if (includeSearch && box && input) {
       const searchBox = box;
@@ -3339,6 +4258,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     uniqueByLabel: Map<string, CustomModelEntry>,
     enabledModels: CustomModelEntry[],
   ): boolean {
+    if (container.querySelector('[data-testid="model-selector-icon"], img[data-icon]')) return false;
     const leafNodes = Array.from(container.querySelectorAll<HTMLElement>('span, div')).filter(
       (el) =>
         !el.classList.contains('agy-trigger-effort') &&
@@ -3393,7 +4313,8 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     const uniqueByLabel = buildUniqueCustomLabelMap(enabledModels);
     for (const row of Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]'))) {
       if (!isOwnedByMenu(row, menu)) continue;
-      if (row.closest('.agy-reasoning-control, .agy-reasoning-panel')) continue;
+      if (row.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel'))
+        continue;
       if (row.getAttribute('aria-haspopup') !== 'menu') continue;
       const text = triggerOriginalText(row).trim();
       if (!/^Orchestrator/i.test(text)) continue;
@@ -3433,14 +4354,30 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
         trigger;
       const existingEffort = trigger.querySelector<HTMLElement>('.agy-trigger-effort');
       const existingIcon = trigger.querySelector<HTMLElement>('.agy-trigger-icon');
-      const hasNativeEffort = Array.from(labelHost.querySelectorAll<HTMLElement>('.opacity-70')).some(
-        (el) => !el.classList.contains('agy-trigger-effort'),
+      const hasNativeEffort = Array.from(trigger.querySelectorAll<HTMLElement>('.opacity-70')).some(
+        (el) =>
+          !el.classList.contains('agy-trigger-effort') &&
+          (labelHost.contains(el) || NATIVE_EFFORT_WORD_RE.test(triggerOriginalText(el).trim())),
       );
       if (hasNativeEffort) {
         existingEffort?.remove();
         existingIcon?.remove();
         continue;
       }
+      const hasExplicitNativeModelIcon = Boolean(
+        trigger.querySelector('[data-testid="model-selector-icon"], img[data-icon]'),
+      );
+      const hasGenericLeadingIcon = Array.from(trigger.children).some(
+        (child) =>
+          child !== labelHost &&
+          child !== existingIcon &&
+          (child.compareDocumentPosition(labelHost) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
+          Boolean(
+            child.querySelector('svg, img') ||
+            child.tagName.toLowerCase() === 'svg' ||
+            child.tagName.toLowerCase() === 'img',
+          ),
+      );
       const triggerNativeId = rowNativeIdentifier(trigger);
       const attrLabel = trigger.getAttribute('data-model-label')?.trim() || '';
       const textLabel = triggerOriginalText(labelHost).trim();
@@ -3448,8 +4385,14 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       if (triggerNativeId) {
         matched = uniqueById.get(triggerNativeId);
       } else if (
+        !hasExplicitNativeModelIcon &&
         !(attrLabel && state.knownNativeLabels.has(attrLabel)) &&
-        !(textLabel && state.knownNativeLabels.has(textLabel))
+        !(textLabel && state.knownNativeLabels.has(textLabel)) &&
+        !(
+          hasGenericLeadingIcon &&
+          ((attrLabel && state.knownNativeEffortGroupLabels.has(attrLabel)) ||
+            (textLabel && state.knownNativeEffortGroupLabels.has(textLabel)))
+        )
       ) {
         matched =
           (attrLabel ? uniqueByLabel.get(attrLabel) : undefined) ||
@@ -3463,14 +4406,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
         continue;
       }
       installStyles();
-      const hasNativeLeadingIcon = Array.from(trigger.children).some(
-        (child) =>
-          child !== labelHost &&
-          child !== existingIcon &&
-          (child.compareDocumentPosition(labelHost) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
-          Boolean(child.querySelector('svg') || child.tagName.toLowerCase() === 'svg'),
-      );
-      if (!hasNativeLeadingIcon && !existingIcon) {
+      if (!hasExplicitNativeModelIcon && !hasGenericLeadingIcon && !existingIcon) {
         const iconWrap = createCustomModelIconWrap('agy-trigger-icon');
         if (labelHost !== trigger && labelHost.parentElement === trigger) {
           trigger.insertBefore(iconWrap, labelHost);
@@ -3483,7 +4419,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
   }
   const IGNORED_MUTATION_SELECTOR =
     '[data-agy-powertools-root], .pt-tip-pop, [data-markdown-root], [data-testid="planner-response-text"], ' +
-    '[contenteditable="true"], #agy-byok-notice, #agy-modal-overlay, .agy-modal-overlay, #agy-update-toast, #agy-ui-tooltip, .agy-ui-tooltip, .agy-clipboard-proxy, .agy-custom-model-icon, .agy-trigger-effort, .agy-reasoning-control, .agy-reasoning-panel, .agy-model-search-box, .agy-model-no-results';
+    '[contenteditable="true"], #agy-byok-notice, #agy-modal-overlay, .agy-modal-overlay, #agy-update-toast, #agy-ui-tooltip, .agy-ui-tooltip, .agy-clipboard-proxy, .agy-custom-model-icon, .agy-trigger-effort, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, .agy-picker-settings-btn, .agy-model-search-box, .agy-model-no-results';
   function mutationTargetElement(record: MutationRecord): HTMLElement | null {
     return record.target instanceof HTMLElement
       ? record.target
@@ -3589,7 +4525,13 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
         }
       } else if (record.type === 'childList') {
         for (const node of Array.from(record.addedNodes)) {
-          if (!(node instanceof HTMLElement) || node.classList.contains('agy-reasoning-panel')) continue;
+          if (
+            !(node instanceof HTMLElement) ||
+            node.classList.contains('agy-reasoning-panel') ||
+            node.classList.contains('agy-picker-group-panel') ||
+            node.classList.contains('agy-picker-group-row')
+          )
+            continue;
           if (
             node.matches('[role="menu"], [role="listbox"]') ||
             node.querySelector('[role="menu"], [role="listbox"]')
@@ -3610,6 +4552,9 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     syncModelTriggerEffort();
     if (!state.customModelsCache.ts && !document.getElementById('agy-custom-models-section')) {
       void getCustomModelsForInjection();
+    }
+    if (!pickerGroupsCacheTs) {
+      void getPickerGroupsForInjection();
     }
     checkModelPickerSearch();
     let pending: ReturnType<typeof setTimeout> | undefined;
@@ -3731,6 +4676,9 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
         'hidden',
         'aria-hidden',
         'aria-label',
+        'aria-checked',
+        'aria-selected',
+        'data-checked',
         'data-state',
         'data-open',
         'data-closed',
@@ -3796,6 +4744,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
         clearTimeout(timer);
       }
       activeCopyTimers.clear();
+      cancelSettingsNavigation();
       dismissUpdateToast();
       cleanupAllPickers();
     };
@@ -3851,6 +4800,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     injectCustomModelsSection,
     checkModelPickerSearch,
     syncModelTriggerEffort,
+    syncPickerGroups,
     setupInjectionObserver,
     getCustomModelsForInjection,
     notifyConfigChange,

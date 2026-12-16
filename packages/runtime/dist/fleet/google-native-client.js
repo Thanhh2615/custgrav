@@ -39,7 +39,7 @@ exports.resolveGoogleNativeClient = resolveGoogleNativeClient;
 const fs = __importStar(require("node:fs"));
 const os = __importStar(require("node:os"));
 const path = __importStar(require("node:path"));
-const SUPPORTED_IDE_VERSIONS = new Set(['2.5.5', '2.6.0', '2.7.0', '2.9.0']);
+const SUPPORTED_IDE_VERSIONS = new Set(['2.5.5', '2.6.0', '2.7.0', '2.9.0', '2.10.0']);
 const PINNED_COMMIT_BY_VERSION = {
     '2.5.5': 'ecfbad74d93962fc8ca485d93ab9b4f3d4cb6cf8',
 };
@@ -55,7 +55,7 @@ exports.GOOGLE_NATIVE_SCOPES = [
     'https://www.googleapis.com/auth/cclog',
     'https://www.googleapis.com/auth/experimentsandconfigs',
 ];
-const UNAVAILABLE = 'A supported Antigravity IDE installation (2.5.5-2.9.0) is required for Antigravity sign-in. ' +
+const UNAVAILABLE = 'A supported Antigravity IDE installation (2.5.5-2.10.0) is required for Antigravity sign-in. ' +
     'For a portable installation, set ANTIGRAVITY_IDE_RESOURCES to its resources directory and restart the service, ' +
     'or use Custom Desktop OAuth.';
 function readFile(filename, maximum) {

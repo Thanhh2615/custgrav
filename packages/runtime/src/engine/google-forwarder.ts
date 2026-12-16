@@ -39,6 +39,11 @@ export interface GoogleForwardDeps {
 }
 
 const AICODE_FETCH_CONFIG_PATH_REGEX = /^\/v1(?:alpha|beta|main)(?:\/[A-Za-z0-9._~-]+)*:fetchConfig$/;
+const CLOUD_CODE_MEDIA_PATH_REGEX = /^(?:\/upload)?\/v1internal:(?:uploadMedia|lookupMedia)$/;
+
+export function isCloudCodeMediaPath(pathname: string): boolean {
+  return CLOUD_CODE_MEDIA_PATH_REGEX.test(pathname);
+}
 
 export function normalizeRequestPathname(rawUrl: string): string {
   try {
@@ -101,8 +106,9 @@ export function proxyToGoogle(
   }
   const generation = requestPathname.includes('generateContent') || requestPathname.includes('streamGenerateContent');
   const quotaSummary = requestPathname === '/v1internal:retrieveUserQuotaSummary';
+  const media = isCloudCodeMediaPath(requestPathname);
   const cloudCode = requestPathname.includes('v1internal') || requestPathname.includes('daily-cloudcode');
-  if (!deps.cloudCodeRouting || !cloudCode || (!generation && !quotaSummary)) {
+  if (!deps.cloudCodeRouting || !cloudCode || (!generation && !quotaSummary && !media)) {
     forwardToGoogle(req, res, reqBody, deps, nativeSubagent);
     return;
   }
@@ -110,10 +116,13 @@ export function proxyToGoogle(
   const controller = new AbortController();
   const cancel = () => controller.abort();
   res.once('close', cancel);
+  const routingBody = media && reqBody.length > 64 * 1024 ? Buffer.alloc(0) : reqBody;
   const resolved =
-    quotaSummary && !generation
-      ? routing.resolveForGeneration(req.headers, reqBody, controller.signal).catch(() => routing.resolve(req.headers))
-      : routing.resolveForGeneration(req.headers, reqBody, controller.signal);
+    (quotaSummary || media) && !generation
+      ? routing
+          .resolveForGeneration(req.headers, routingBody, controller.signal)
+          .catch(() => routing.resolve(req.headers))
+      : routing.resolveForGeneration(req.headers, routingBody, controller.signal);
   void resolved
     .then((origin) => {
       if (!res.destroyed && !res.writableEnded) forwardToGoogle(req, res, reqBody, deps, nativeSubagent, origin);
@@ -169,7 +178,8 @@ export function forwardToGoogle(
   if (sanitized.modified) delete headers['content-encoding'];
 
   const isGeneration = requestPathname.includes('generateContent') || requestPathname.includes('streamGenerateContent');
-  const shouldBufferAndModify = isCloudCodeUrl && !isGeneration;
+  const isCloudCodeMedia = isCloudCodeMediaPath(requestPathname);
+  const shouldBufferAndModify = isCloudCodeUrl && !isGeneration && !isCloudCodeMedia;
   const failoverEnabled =
     isCloudCodeUrl && isGeneration && !!resolveGoogleFailoverPool(deps.loadCustomModels(), reqBody);
 
@@ -413,8 +423,9 @@ export function forwardToGoogle(
     }
     failForwarding(502, 'Proxy forwarding failed: ' + err.message);
   });
-  proxyReq.setTimeout(isGeneration ? 300_000 : 60_000, () => {
-    deps.log.error(`[Proxy] Google proxy request timed out after ${isGeneration ? '300s' : '60s'}`);
+  const longRequest = isGeneration || isCloudCodeMedia;
+  proxyReq.setTimeout(longRequest ? 300_000 : 60_000, () => {
+    deps.log.error(`[Proxy] Google proxy request timed out after ${longRequest ? '300s' : '60s'}`);
     if (nativeResponse) nativeResponse.destroy(new Error('Google API request timed out'));
     else failForwarding(504, 'Google API request timed out');
     proxyReq.destroy();

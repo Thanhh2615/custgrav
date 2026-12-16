@@ -338,7 +338,7 @@ export function parseModels(data: unknown, provider?: string): DiscoveredModel[]
           ? Math.min(...providerLimits)
           : undefined,
       );
-      const maxOutputTokens = positiveLimit(
+      const rawMaxOutputTokens = positiveLimit(
         item.maxOutputTokens,
         item.max_output_tokens,
         item.max_completion_tokens,
@@ -347,6 +347,10 @@ export function parseModels(data: unknown, provider?: string): DiscoveredModel[]
         item.max_tokens,
         item.maxTokens,
       );
+      const maxOutputTokens =
+        rawMaxOutputTokens !== undefined && (contextWindow === undefined || rawMaxOutputTokens < contextWindow)
+          ? rawMaxOutputTokens
+          : undefined;
       const inputModalities = [
         item.input_modalities,
         item.architecture?.input_modalities,
@@ -1382,7 +1386,12 @@ export function createModelManager(
               const match = show.parameters.match(/^\s*num_ctx\s+(\d+)\b/m);
               if (match) ctx = positiveLimit(Number(match[1]));
             }
-            if (ctx) current.contextWindow = ctx;
+            if (ctx) {
+              current.contextWindow = ctx;
+              if (current.maxOutputTokens !== undefined && current.maxOutputTokens >= ctx) {
+                delete current.maxOutputTokens;
+              }
+            }
           }
         } catch {
           // Best-effort metadata enrichment; keep base /v1/models discovery intact on failure.

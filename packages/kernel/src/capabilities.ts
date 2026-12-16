@@ -173,6 +173,21 @@ export function nativeCatalogCapabilities(model: CustomModelConfig): ModelCapabi
   };
 }
 
+/** Caps catalog-advertised output tokens so Antigravity always retains usable input headroom. */
+export function safeCatalogMaxOutputTokens(maxTokens: number, maxOutputTokens: number, fallback = 16_384): number {
+  const safeFallback =
+    typeof fallback === 'number' && Number.isFinite(fallback) && fallback >= 1 ? Math.floor(fallback) : 1;
+  const normalizedOutput =
+    typeof maxOutputTokens === 'number' && Number.isFinite(maxOutputTokens) && maxOutputTokens >= 1
+      ? Math.floor(maxOutputTokens)
+      : safeFallback;
+  if (typeof maxTokens !== 'number' || !Number.isFinite(maxTokens) || maxTokens < 1) {
+    return normalizedOutput;
+  }
+  const maxSafe = Math.max(1, Math.floor(maxTokens / 2));
+  return Math.min(normalizedOutput, maxSafe);
+}
+
 /** Detects model capabilities from a custom model config object. */
 export function detectModelCapabilities(m: CustomModelConfig, includeDisplayName = true): ModelCapabilities {
   const nameLower = (m.name || '').toLowerCase();
@@ -199,7 +214,8 @@ export function detectModelCapabilities(m: CustomModelConfig, includeDisplayName
   const isClaude = m.provider === 'anthropic' || CLAUDE_PATTERN.test(nameLower) || CLAUDE_PATTERN.test(extLower);
 
   const maxTokens = m.contextWindow ?? (isClaude ? 200_000 : 1_048_576);
-  const maxOutputTokens = m.maxOutputTokens ?? (isDeepSeek ? 32_768 : isThinking ? 32_768 : 16_384);
+  const defaultMaxOutput = isDeepSeek ? 32_768 : isThinking ? 32_768 : 16_384;
+  const maxOutputTokens = m.maxOutputTokens ?? safeCatalogMaxOutputTokens(maxTokens, defaultMaxOutput);
 
   const allNames = `${nameLower} ${extLower} ${displayLower}`;
   const supportsImages =

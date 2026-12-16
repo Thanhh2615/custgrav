@@ -9,6 +9,7 @@ import {
   isAdaptiveAnthropicModelName,
   nativeCatalogCapabilities,
   nativeModelExperiments,
+  safeCatalogMaxOutputTokens,
   type ModelCapabilities,
 } from '@custgrav/kernel';
 import {
@@ -155,14 +156,15 @@ export function getAdvertisedModelCapabilities(model: CustomModel) {
 
 export function mapListedCustomModel(model: CustomModel, includeSampling = false) {
   const cap = detectModelCapabilities(model);
+  const inputTokenLimit = toProtoInt32(advertisedMaxTokens(model, cap), 128_000);
   return {
     name: model.name,
     version: '1.0',
     displayName: model.displayName,
     description: model.description,
     ...getAdvertisedModelCapabilities(model),
-    inputTokenLimit: toProtoInt32(advertisedMaxTokens(model, cap), 128_000),
-    outputTokenLimit: toProtoInt32(cap.maxOutputTokens, 16_384),
+    inputTokenLimit,
+    outputTokenLimit: safeCatalogMaxOutputTokens(inputTokenLimit, toProtoInt32(cap.maxOutputTokens, 16_384)),
     supportedGenerationMethods: ['generateContent', 'countTokens'],
     ...(includeSampling ? { temperature: 0.7, topP: 0.9, topK: 40 } : {}),
   };
@@ -231,7 +233,10 @@ export function buildCloudCodeCatalog(
           model.contextWindow ? nativeCap.maxTokens : advertisedMaxTokens(model, cap),
           128_000,
         );
-        const maxOutputTokens = toProtoInt32(cap.maxOutputTokens, 16_384);
+        const protoMaxOutput = toProtoInt32(cap.maxOutputTokens, 16_384);
+        const maxOutputTokens = safeCatalogMaxOutputTokens(maxTokens, protoMaxOutput);
+        const listInputTokenLimit = toProtoInt32(advertisedMaxTokens(model, cap), 128_000);
+        const listOutputTokenLimit = safeCatalogMaxOutputTokens(listInputTokenLimit, protoMaxOutput);
         return {
           slug,
           mapEntry: {
@@ -258,8 +263,8 @@ export function buildCloudCodeCatalog(
             displayName: labels.get(model.name),
             description: model.description,
             ...capabilities,
-            inputTokenLimit: toProtoInt32(advertisedMaxTokens(model, cap), 128_000),
-            outputTokenLimit: maxOutputTokens,
+            inputTokenLimit: listInputTokenLimit,
+            outputTokenLimit: listOutputTokenLimit,
             supportedGenerationMethods: ['generateContent', 'countTokens'],
           },
         };

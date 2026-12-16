@@ -47,6 +47,7 @@ const catalog_injector_1 = require("../engine/catalog-injector");
 const model_catalog_1 = require("../engine/model-catalog");
 const subagent_models_1 = require("../engine/subagent-models");
 const model_store_1 = require("../vault/model-store");
+const picker_groups_store_1 = require("../vault/picker-groups-store");
 const stringValue = (value) => typeof value === 'string' && value.trim().length > 0 ? value : undefined;
 const stringList = (value) => Array.isArray(value)
     ? value.filter((item) => typeof item === 'string' && item.trim().length > 0)
@@ -395,6 +396,28 @@ function createModelActions(manager, options) {
             return {
                 success: true,
                 ...buildOrchestratorRolesPayload(manager, dataDir, config, 'default', options?.nativeModelCapacity),
+            };
+        },
+        'storage:get-picker-groups': () => {
+            const dataDir = path.dirname(manager.store.filename);
+            const { config, source } = (0, picker_groups_store_1.loadPickerGroupsConfigState)(dataDir);
+            return {
+                success: true,
+                config,
+                configSource: source,
+                revision: (0, picker_groups_store_1.computePickerGroupsRevision)(source, config),
+            };
+        },
+        'storage:save-picker-groups': async (payload, expectedRevision) => {
+            const dataDir = path.dirname(manager.store.filename);
+            const config = await (expectedRevision === undefined
+                ? (0, picker_groups_store_1.savePickerGroupsConfigAsync)(dataDir, payload)
+                : (0, picker_groups_store_1.savePickerGroupsConfigAsync)(dataDir, payload, { expectedRevision }));
+            return {
+                success: true,
+                config,
+                configSource: 'file',
+                revision: (0, picker_groups_store_1.computePickerGroupsRevision)('file', config),
             };
         },
         'storage:refresh-model-metadata': (name, externalModelName) => {

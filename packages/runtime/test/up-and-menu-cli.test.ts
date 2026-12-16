@@ -569,6 +569,75 @@ describe('custgrav up orchestration', () => {
     expect(JSON.stringify(sanitizeUpReport(rawReport, false))).not.toContain('#token=');
     expect(JSON.stringify(sanitizeUpReport(rawReport, true))).toContain('#token=');
   });
+
+  it('persists patchLanguageServer in custgrav_install.json for desktop mode when flag or binaryMode=fixed applies', async () => {
+    const dataDir = makeTempDir('custgrav-install-meta-');
+    const resourcesDir = path.join(dataDir, 'resources');
+    fs.mkdirSync(resourcesDir, { recursive: true });
+    const metaPath = path.join(dataDir, 'custgrav_install.json');
+
+    await runUpCommand(
+      {
+        rootDir: dataDir,
+        dist: path.join(dataDir, 'dist'),
+        dataDirectory: dataDir,
+        mode: 'desktop',
+        patchLanguageServer: true,
+        noDoctor: true,
+      },
+      {
+        isBuildStale: () => ({ stale: false, files: 3 }),
+        deploy: async () => ({ action: 'apply', resources: resourcesDir, version: '2.41.1', binaryMode: 'dynamic' }),
+      },
+    );
+    expect(JSON.parse(fs.readFileSync(metaPath, 'utf8')).patchLanguageServer).toBe(true);
+
+    await runUpCommand(
+      {
+        rootDir: dataDir,
+        dist: path.join(dataDir, 'dist'),
+        dataDirectory: dataDir,
+        mode: 'desktop',
+        noDoctor: true,
+      },
+      {
+        isBuildStale: () => ({ stale: false, files: 3 }),
+        deploy: async () => ({ action: 'apply', resources: resourcesDir, version: '2.41.1', binaryMode: 'fixed' }),
+      },
+    );
+    expect(JSON.parse(fs.readFileSync(metaPath, 'utf8')).patchLanguageServer).toBe(true);
+
+    await runUpCommand(
+      {
+        rootDir: dataDir,
+        dist: path.join(dataDir, 'dist'),
+        dataDirectory: dataDir,
+        mode: 'desktop',
+        noDoctor: true,
+      },
+      {
+        isBuildStale: () => ({ stale: false, files: 3 }),
+        deploy: async () => ({ action: 'apply', resources: resourcesDir, version: '2.41.1', binaryMode: 'dynamic' }),
+      },
+    );
+    expect(JSON.parse(fs.readFileSync(metaPath, 'utf8')).patchLanguageServer).toBe(false);
+
+    await runUpCommand(
+      {
+        rootDir: dataDir,
+        dist: path.join(dataDir, 'dist'),
+        dataDirectory: dataDir,
+        mode: 'ide',
+        noDoctor: true,
+      },
+      {
+        isBuildStale: () => ({ stale: false, files: 3 }),
+        configureIde: () => ({ applied: true, status: 'configured' }),
+        serviceCommand: async () => ({ status: 'running', restarted: true, endpoint: 'http://127.0.0.1:50999', pid: 10 }),
+      },
+    );
+    expect(JSON.parse(fs.readFileSync(metaPath, 'utf8')).patchLanguageServer).toBeUndefined();
+  });
 });
 
 describe('interactive menu (menu.mjs)', () => {

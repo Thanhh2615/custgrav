@@ -22,6 +22,7 @@ import {
 } from './file-lock';
 import { writeCustomModelCatalog, type CatalogSourceModel } from '../catalog/catalog-manifest';
 import { scrubSensitiveLogText } from '../engine/http-helpers';
+import { syncPickerGroupsOnModelDelete, syncPickerGroupsOnModelRename } from './picker-groups-store';
 
 export { writeCustomModelCatalog };
 
@@ -671,6 +672,13 @@ export class ModelStore {
     }
     writeJsonAtomic(this.filename, { models });
     this.syncCatalog(models);
+    if (input.originalName && sourceName !== target) {
+      try {
+        syncPickerGroupsOnModelRename(path.dirname(this.filename), sourceName, target);
+      } catch {
+        // Picker group sync is best-effort and must never block saving custom models.
+      }
+    }
   }
 
   save(input: ModelEntry & { originalName?: string; copyFrom?: string }): void {
@@ -689,6 +697,11 @@ export class ModelStore {
     }
     writeJsonAtomic(this.filename, { models });
     this.syncCatalog(models);
+    try {
+      syncPickerGroupsOnModelDelete(path.dirname(this.filename), name);
+    } catch {
+      // Picker group sync is best-effort and must never block deleting custom models.
+    }
   }
 
   delete(name: string): void {

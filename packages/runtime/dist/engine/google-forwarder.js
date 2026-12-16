@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.LS_FORWARDED_HEADERS = exports.MAX_BUFFERED_GOOGLE_RESPONSE_BYTES = void 0;
+exports.isCloudCodeMediaPath = isCloudCodeMediaPath;
 exports.normalizeRequestPathname = normalizeRequestPathname;
 exports.isAICodeFetchConfigPath = isAICodeFetchConfigPath;
 exports.isAICodePath = isAICodePath;
@@ -19,6 +20,10 @@ exports.LS_FORWARDED_HEADERS = [
     'content-type',
 ];
 const AICODE_FETCH_CONFIG_PATH_REGEX = /^\/v1(?:alpha|beta|main)(?:\/[A-Za-z0-9._~-]+)*:fetchConfig$/;
+const CLOUD_CODE_MEDIA_PATH_REGEX = /^(?:\/upload)?\/v1internal:(?:uploadMedia|lookupMedia)$/;
+function isCloudCodeMediaPath(pathname) {
+    return CLOUD_CODE_MEDIA_PATH_REGEX.test(pathname);
+}
 function normalizeRequestPathname(rawUrl) {
     try {
         return new URL(rawUrl, 'http://localhost').pathname;
@@ -72,8 +77,9 @@ function proxyToGoogle(req, res, reqBody, deps, nativeSubagent) {
     }
     const generation = requestPathname.includes('generateContent') || requestPathname.includes('streamGenerateContent');
     const quotaSummary = requestPathname === '/v1internal:retrieveUserQuotaSummary';
+    const media = isCloudCodeMediaPath(requestPathname);
     const cloudCode = requestPathname.includes('v1internal') || requestPathname.includes('daily-cloudcode');
-    if (!deps.cloudCodeRouting || !cloudCode || (!generation && !quotaSummary)) {
+    if (!deps.cloudCodeRouting || !cloudCode || (!generation && !quotaSummary && !media)) {
         forwardToGoogle(req, res, reqBody, deps, nativeSubagent);
         return;
     }
@@ -81,9 +87,12 @@ function proxyToGoogle(req, res, reqBody, deps, nativeSubagent) {
     const controller = new AbortController();
     const cancel = () => controller.abort();
     res.once('close', cancel);
-    const resolved = quotaSummary && !generation
-        ? routing.resolveForGeneration(req.headers, reqBody, controller.signal).catch(() => routing.resolve(req.headers))
-        : routing.resolveForGeneration(req.headers, reqBody, controller.signal);
+    const routingBody = media && reqBody.length > 64 * 1024 ? Buffer.alloc(0) : reqBody;
+    const resolved = (quotaSummary || media) && !generation
+        ? routing
+            .resolveForGeneration(req.headers, routingBody, controller.signal)
+            .catch(() => routing.resolve(req.headers))
+        : routing.resolveForGeneration(req.headers, routingBody, controller.signal);
     void resolved
         .then((origin) => {
         if (!res.destroyed && !res.writableEnded)
@@ -124,7 +133,8 @@ function forwardToGoogle(req, res, reqBody, deps, nativeSubagent, cloudCodeOrigi
     if (sanitized.modified)
         delete headers['content-encoding'];
     const isGeneration = requestPathname.includes('generateContent') || requestPathname.includes('streamGenerateContent');
-    const shouldBufferAndModify = isCloudCodeUrl && !isGeneration;
+    const isCloudCodeMedia = isCloudCodeMediaPath(requestPathname);
+    const shouldBufferAndModify = isCloudCodeUrl && !isGeneration && !isCloudCodeMedia;
     const failoverEnabled = isCloudCodeUrl && isGeneration && !!(0, google_pool_failover_1.resolveGoogleFailoverPool)(deps.loadCustomModels(), reqBody);
     if (shouldBufferAndModify) {
         delete headers['accept-encoding'];
@@ -351,8 +361,9 @@ function forwardToGoogle(req, res, reqBody, deps, nativeSubagent, cloudCodeOrigi
         }
         failForwarding(502, 'Proxy forwarding failed: ' + err.message);
     });
-    proxyReq.setTimeout(isGeneration ? 300000 : 60000, () => {
-        deps.log.error(`[Proxy] Google proxy request timed out after ${isGeneration ? '300s' : '60s'}`);
+    const longRequest = isGeneration || isCloudCodeMedia;
+    proxyReq.setTimeout(longRequest ? 300000 : 60000, () => {
+        deps.log.error(`[Proxy] Google proxy request timed out after ${longRequest ? '300s' : '60s'}`);
         if (nativeResponse)
             nativeResponse.destroy(new Error('Google API request timed out'));
         else

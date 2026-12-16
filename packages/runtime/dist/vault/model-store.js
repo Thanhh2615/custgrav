@@ -66,6 +66,7 @@ const file_lock_1 = require("./file-lock");
 const catalog_manifest_1 = require("../catalog/catalog-manifest");
 Object.defineProperty(exports, "writeCustomModelCatalog", { enumerable: true, get: function () { return catalog_manifest_1.writeCustomModelCatalog; } });
 const http_helpers_1 = require("../engine/http-helpers");
+const picker_groups_store_1 = require("./picker-groups-store");
 /**
  * Startup sync helper: writes custom_model_catalog.json if custom_models.json exists,
  * using a read-only identity snapshot so custom_model_identities.json is never created prematurely.
@@ -625,6 +626,14 @@ class ModelStore {
         }
         writeJsonAtomic(this.filename, { models });
         this.syncCatalog(models);
+        if (input.originalName && sourceName !== target) {
+            try {
+                (0, picker_groups_store_1.syncPickerGroupsOnModelRename)(path.dirname(this.filename), sourceName, target);
+            }
+            catch {
+                // Picker group sync is best-effort and must never block saving custom models.
+            }
+        }
     }
     save(input) {
         this.withWriteLock(() => this.applySave(input));
@@ -640,6 +649,12 @@ class ModelStore {
         }
         writeJsonAtomic(this.filename, { models });
         this.syncCatalog(models);
+        try {
+            (0, picker_groups_store_1.syncPickerGroupsOnModelDelete)(path.dirname(this.filename), name);
+        }
+        catch {
+            // Picker group sync is best-effort and must never block deleting custom models.
+        }
     }
     delete(name) {
         this.withWriteLock(() => this.applyDelete(name));

@@ -376,20 +376,28 @@ function parseLocalWorkspaceCandidate(raw, allowFileUri) {
         return undefined;
     return path.resolve(candidate);
 }
-function resolveAntigravityStoragePath(homeDir, env) {
+const ANTIGRAVITY_STORAGE_APP_DIRS = ['Antigravity', 'Antigravity IDE'];
+function resolveAntigravityStoragePaths(homeDir, env) {
+    let configBase;
     if (process.platform === 'win32') {
-        const appData = typeof env.APPDATA === 'string' && env.APPDATA.trim()
-            ? env.APPDATA.trim()
-            : path.join(homeDir, 'AppData', 'Roaming');
-        return path.join(appData, 'Antigravity', 'User', 'globalStorage', 'storage.json');
+        configBase =
+            typeof env.APPDATA === 'string' && env.APPDATA.trim()
+                ? env.APPDATA.trim()
+                : path.join(homeDir, 'AppData', 'Roaming');
     }
-    if (process.platform === 'darwin') {
-        return path.join(homeDir, 'Library', 'Application Support', 'Antigravity', 'User', 'globalStorage', 'storage.json');
+    else if (process.platform === 'darwin') {
+        configBase = path.join(homeDir, 'Library', 'Application Support');
     }
-    const xdgConfig = typeof env.XDG_CONFIG_HOME === 'string' && env.XDG_CONFIG_HOME.trim()
-        ? env.XDG_CONFIG_HOME.trim()
-        : path.join(homeDir, '.config');
-    return path.join(xdgConfig, 'Antigravity', 'User', 'globalStorage', 'storage.json');
+    else {
+        configBase =
+            typeof env.XDG_CONFIG_HOME === 'string' && env.XDG_CONFIG_HOME.trim()
+                ? env.XDG_CONFIG_HOME.trim()
+                : path.join(homeDir, '.config');
+    }
+    return {
+        configBase,
+        storagePaths: ANTIGRAVITY_STORAGE_APP_DIRS.map((appDir) => path.join(configBase, appDir, 'User', 'globalStorage', 'storage.json')),
+    };
 }
 function collectStorageWorkspaceUris(parsed) {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
@@ -437,17 +445,37 @@ function collectStorageWorkspaceUris(parsed) {
     }
     return uris;
 }
-function readHostStorageWorkspacePaths(storagePath, fsOps) {
+function readHostStorageWorkspacePaths(storagePath, fsOps, configBase) {
     const lstatFn = fsOps?.lstatSync ?? nodeFs.lstatSync;
     const readFileFn = fsOps?.readFileSync ?? nodeFs.readFileSync;
     let stat;
-    try {
-        stat = lstatFn(storagePath);
+    if (configBase) {
+        const resolvedBase = path.resolve(configBase);
+        const rel = path.relative(resolvedBase, path.resolve(storagePath));
+        if (!rel || rel.startsWith('..') || path.isAbsolute(rel))
+            return [];
+        let cursor = resolvedBase;
+        for (const segment of rel.split(path.sep)) {
+            cursor = path.join(cursor, segment);
+            try {
+                stat = lstatFn(cursor);
+            }
+            catch {
+                return [];
+            }
+            if (stat.isSymbolicLink())
+                return [];
+        }
     }
-    catch {
-        return [];
+    else {
+        try {
+            stat = lstatFn(storagePath);
+        }
+        catch {
+            return [];
+        }
     }
-    if (stat.isSymbolicLink() || !stat.isFile() || stat.size <= 0 || stat.size > MAX_HOST_STORAGE_BYTES) {
+    if (!stat || stat.isSymbolicLink() || !stat.isFile() || stat.size <= 0 || stat.size > MAX_HOST_STORAGE_BYTES) {
         return [];
     }
     const now = Date.now();
@@ -485,8 +513,11 @@ function readHostStorageWorkspacePaths(storagePath, fsOps) {
     return rawPaths;
 }
 function getHostVerifiedWorkspaceRoots(homeDir, env, deniedDirs, fsOps, realpathFn) {
-    const storagePath = resolveAntigravityStoragePath(homeDir, env);
-    const candidates = [...readHostStorageWorkspacePaths(storagePath, fsOps)];
+    const { configBase, storagePaths } = resolveAntigravityStoragePaths(homeDir, env);
+    const candidates = [];
+    for (const storagePath of storagePaths) {
+        candidates.push(...readHostStorageWorkspacePaths(storagePath, fsOps, configBase));
+    }
     const configured = typeof env.CUSTGRAV_ALLOWED_FILE_DIRS === 'string' ? env.CUSTGRAV_ALLOWED_FILE_DIRS : '';
     for (const entry of configured.split(path.delimiter)) {
         const parsed = parseLocalWorkspaceCandidate(entry, false);

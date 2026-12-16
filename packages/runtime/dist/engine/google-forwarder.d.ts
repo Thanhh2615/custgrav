@@ -28,6 +28,7 @@ export interface GoogleForwardDeps {
     cloudCodeRouting?: CloudCodeRouting;
     aicodeOrigin: string;
 }
+export declare function isCloudCodeMediaPath(pathname: string): boolean;
 export declare function normalizeRequestPathname(rawUrl: string): string;
 export declare function isAICodeFetchConfigPath(pathname: string, rawUrl?: string): boolean;
 export declare function isAICodePath(pathname: string, rawUrl?: string): boolean;

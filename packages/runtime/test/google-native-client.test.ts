@@ -161,7 +161,7 @@ describe('native Antigravity public OAuth profile', () => {
     expect(() => resolveGoogleNativeClient({ resources: install.resources })).toThrow('supported Antigravity IDE');
   });
 
-  it.each(['2.6.0', '2.7.0', '2.9.0'] as const)(
+  it.each(['2.6.0', '2.7.0', '2.9.0', '2.10.0'] as const)(
     'resolves valid GoogleNativeClient for Antigravity IDE %s using extensions/agy/package.json',
     (ideVersion) => {
       const install = fixture();

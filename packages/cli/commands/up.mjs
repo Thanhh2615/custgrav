@@ -739,6 +739,9 @@ export async function runUpCommand(rawOptions = {}, deps = {}) {
     repoRoot: path.resolve(rootDir),
     mode,
     ...(mode === 'desktop' && apply?.resources ? { resources: path.resolve(apply.resources) } : {}),
+    ...(mode === 'desktop'
+      ? { patchLanguageServer: Boolean(options.patchLanguageServer || apply?.binaryMode === 'fixed') }
+      : {}),
     installedVersion: readPackageVersion(),
     ...(installedCommit ? { installedCommit } : {}),
     updatedAt: new Date().toISOString(),

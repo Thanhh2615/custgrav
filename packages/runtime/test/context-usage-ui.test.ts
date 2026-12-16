@@ -620,4 +620,23 @@ describe('reactive context ring', () => {
       expect(f.requests).toHaveLength(1);
     });
   });
+
+  it.each([
+    ['Vietnamese', 'Ô nhập tin nhắn', 'Chọn mô hình, hiện tại: Exact model'],
+    ['Japanese', 'メッセージ入力欄', 'モデルを選択, current: Exact model'],
+    ['German', 'Nachrichteneingabe', 'Modell auswählen: Exact model'],
+  ])(
+    'mounts context ring via localized 2.41.1 fallback aria-labels (%s) when data-testid attributes are absent',
+    async (_locale, inputAria, triggerAria) => {
+      const localizedHtml =
+        `<div class="composer-shell">` +
+        `<div role="combobox" contenteditable="true" aria-label="${inputAria}"></div>` +
+        `<button type="button" aria-label="${triggerAria}">Exact model</button>` +
+        `</div>`;
+      const f = await fixture(localizedHtml);
+      expect(f.ring()).toBeTruthy();
+      expect(f.requests).toHaveLength(1);
+      expect(f.requests[0].payload.modelName).toBe('Exact model');
+    },
+  );
 });

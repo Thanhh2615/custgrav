@@ -11,7 +11,7 @@
     },
     {
       "path": "catalog/model-actions.js",
-      "sha256": "16b1fdf4d0699706353e30a95b0ec6609c31b01dc71ede25217adb4d336753ad"
+      "sha256": "9fb8caf9412c78e0ae1ceb14d6d972390a3010580f3f20af959a643508d96d50"
     },
     {
       "path": "catalog/model-delegation.js",
@@ -23,7 +23,7 @@
     },
     {
       "path": "catalog/model-management.js",
-      "sha256": "d4bde12ca1e4ecf4745affdc2e4bcd9fca1229529890cea40b8650007a4dd6dd"
+      "sha256": "e28fae85a1841ee4e84f33ca616042560035bbb4c6d15df2209e0bf6f789e1ba"
     },
     {
       "path": "catalog/providers.js",
@@ -39,7 +39,7 @@
     },
     {
       "path": "engine/catalog-injector.js",
-      "sha256": "3594a1df56c852dbdd2b6321a8c69d7455e0174934676a10a795132b52aceac5"
+      "sha256": "505c3bfde08631beaf64967d3417d18e20b423adab8d93ca0052637834872dbe"
     },
     {
       "path": "engine/chat-context.js",
@@ -59,7 +59,7 @@
     },
     {
       "path": "engine/file-resolver.js",
-      "sha256": "c31788ccd3a8380642058dbfa95d8f1f504106c3bcb5d28dbbec99a1d68f8f87"
+      "sha256": "7ee9dee4abb128274e9a7d24151f9117423a11e720f0bc1a1bb2e5c487a8cc4c"
     },
     {
       "path": "engine/generation-probe.js",
@@ -67,7 +67,7 @@
     },
     {
       "path": "engine/google-forwarder.js",
-      "sha256": "71d2f448fe4460ce711e7ce344dd52b8cace8b2efdbd749bd87a4d6e1664a8bb"
+      "sha256": "edfe7735bebc4c4a0c4739501905e34d0c426787944d83a6a340aca37f5a34c8"
     },
     {
       "path": "engine/google-pool-failover.js",
@@ -187,7 +187,7 @@
     },
     {
       "path": "fleet/google-native-client.js",
-      "sha256": "9d10e4c516c962a98bea28a83da877138015f2b53a72ad0dbff4c5374a7eea48"
+      "sha256": "8997962dfe20ec5e81a0fa2306745c32bd3ace78cce7103c7d37f17f9d038344"
     },
     {
       "path": "fleet/google-oauth.js",
@@ -203,7 +203,7 @@
     },
     {
       "path": "host/context-usage-preload.js",
-      "sha256": "13eeea4f38cff6f9e72f0b93b7ed05ed3eb845c97012ce9a65cf4ffc046c4c7f"
+      "sha256": "dcb929a937946140d8ff85b64a7651aec99fc9efc5e8c9d809bff4ec84f37a20"
     },
     {
       "path": "host/desktop-hook.js",
@@ -223,7 +223,7 @@
     },
     {
       "path": "kernel/capabilities.js",
-      "sha256": "05580f200a16697caafaa730235aa488d8c78a79ee7a9c8943fb4e1deb32eee4"
+      "sha256": "647a2a3c6be7a22bb2ecc2a5b6945d718a800e5113a7105d1ebee03f7345ad14"
     },
     {
       "path": "kernel/codecs/degraded-tools.js",
@@ -259,7 +259,7 @@
     },
     {
       "path": "kernel/index.js",
-      "sha256": "7ed7b948224d6e2e5e2aa2b0d92aa6dff13dd908c485e97ab46658a641c442e3"
+      "sha256": "2a491c8f3bad69377a029ccd1b9787ee53cb51ca86e10d5c3b1dd60d2f0202c1"
     },
     {
       "path": "kernel/inline-think.js",
@@ -279,7 +279,7 @@
     },
     {
       "path": "overlay.js",
-      "sha256": "dbf8cf26a4f83e1593bee65b3b8d31f1aa68382e5850b91a6ac1ee8a0b35be78"
+      "sha256": "f44bd9ccb9c1d712290f33d0255125485778d27ccf11e0a6201cec930345b1de"
     },
     {
       "path": "vault/crypto-store.js",
@@ -291,7 +291,11 @@
     },
     {
       "path": "vault/model-store.js",
-      "sha256": "7434e2fe502db28ea12f3fc22c5b6dfcea114750056ec6d5c23086307baaab84"
+      "sha256": "0c1ba391725d6a9e848a967aa2495e13f1f23938f5a28571806310594ba022c4"
+    },
+    {
+      "path": "vault/picker-groups-store.js",
+      "sha256": "c0d76df8f868f91bc33d80ec14f71c4dbac00779f715e45f80eb076c5f15fc65"
     },
     {
       "path": "vault/schema-validator.js",

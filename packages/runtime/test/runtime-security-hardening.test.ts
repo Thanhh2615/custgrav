@@ -1859,4 +1859,104 @@ describe('Antigravity v2.39.0 git worktrees attachment validation', () => {
       }),
     ).toThrow(LocalFileValidationError);
   });
+
+  it('reads workspaces from Antigravity IDE storage.json alongside Antigravity Desktop and rejects symlinked IDE storage.json', async () => {
+    const base = makeTempDir('custgrav-ide-storage-');
+    const fakeHome = path.join(base, 'home');
+    const configRoot =
+      process.platform === 'win32'
+        ? path.join(fakeHome, 'AppData', 'Roaming')
+        : process.platform === 'darwin'
+          ? path.join(fakeHome, 'Library', 'Application Support')
+          : path.join(fakeHome, '.config');
+    const isolatedEnv: NodeJS.ProcessEnv =
+      process.platform === 'win32'
+        ? { APPDATA: configRoot, SystemDrive: 'C:' }
+        : process.platform === 'darwin'
+          ? {}
+          : { XDG_CONFIG_HOME: configRoot };
+
+    const ideWs = path.join(base, 'ide-workspace');
+    const desktopWs = path.join(base, 'desktop-workspace');
+    const ideFile = path.join(ideWs, 'notes.txt');
+    fs.mkdirSync(ideWs, { recursive: true });
+    fs.mkdirSync(desktopWs, { recursive: true });
+    fs.writeFileSync(ideFile, 'ide workspace attachment', 'utf8');
+
+    const desktopStoragePath = path.join(configRoot, 'Antigravity', 'User', 'globalStorage', 'storage.json');
+    const ideStoragePath = path.join(configRoot, 'Antigravity IDE', 'User', 'globalStorage', 'storage.json');
+    fs.mkdirSync(path.dirname(desktopStoragePath), { recursive: true });
+    fs.mkdirSync(path.dirname(ideStoragePath), { recursive: true });
+    fs.writeFileSync(
+      desktopStoragePath,
+      JSON.stringify({ windowsState: { lastActiveWindow: { folder: pathToFileURL(desktopWs).href } } }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      ideStoragePath,
+      JSON.stringify({ windowsState: { lastActiveWindow: { folder: pathToFileURL(ideWs).href } } }),
+      'utf8',
+    );
+
+    const sysPrompt = ['<user_information>', 'Active Workspaces:', `- ${ideWs}`, `- ${desktopWs}`, '</user_information>'].join('\n');
+    const extracted = extractActiveWorkspaceDirsFromSystemInstruction(
+      { systemInstruction: { parts: [{ text: sysPrompt }] } },
+      { homeDir: fakeHome, env: isolatedEnv },
+    );
+    expect(extracted).toEqual([ideWs, desktopWs]);
+
+    const body = {
+      systemInstruction: { parts: [{ text: sysPrompt }] },
+      contents: [{ role: 'user', parts: [{ fileData: { fileUri: pathToFileURL(ideFile).href, mimeType: 'text/plain' } }] }],
+    };
+    await resolveRequestFileData(body, {}, { destroyed: false, writableEnded: false } as unknown as http.ServerResponse, {
+      fs,
+      https: { request: vi.fn() as never },
+      warn: vi.fn(),
+      isStopping: () => false,
+      trackUpstream: vi.fn(),
+      localFilePath,
+      authenticatedGoogleFileUrl,
+      allowedFileDirs: extracted,
+    });
+    expect(body.contents[0].parts[0]).toEqual({ text: '[File content]:\n\nide workspace attachment' });
+
+    // Symlinked Antigravity IDE storage.json and symlinked parent directory must both be ignored/rejected
+    const extractedWhenSymlinked = extractActiveWorkspaceDirsFromSystemInstruction(
+      { systemInstruction: { parts: [{ text: sysPrompt }] } },
+      {
+        homeDir: fakeHome,
+        env: isolatedEnv,
+        fsOps: {
+          lstatSync: ((target: fs.PathLike) => {
+            const st = fs.lstatSync(target);
+            if (path.resolve(String(target)) === path.resolve(ideStoragePath)) {
+              return { ...st, isSymbolicLink: () => true, isFile: () => false } as fs.Stats;
+            }
+            return st;
+          }) as typeof fs.lstatSync,
+        },
+      },
+    );
+    expect(extractedWhenSymlinked).toEqual([desktopWs]);
+
+    const ideGlobalStorageDir = path.dirname(ideStoragePath);
+    const extractedWhenParentSymlinked = extractActiveWorkspaceDirsFromSystemInstruction(
+      { systemInstruction: { parts: [{ text: sysPrompt }] } },
+      {
+        homeDir: fakeHome,
+        env: isolatedEnv,
+        fsOps: {
+          lstatSync: ((target: fs.PathLike) => {
+            const st = fs.lstatSync(target);
+            if (path.resolve(String(target)) === path.resolve(ideGlobalStorageDir)) {
+              return { ...st, isSymbolicLink: () => true, isDirectory: () => false, isFile: () => false } as fs.Stats;
+            }
+            return st;
+          }) as typeof fs.lstatSync,
+        },
+      },
+    );
+    expect(extractedWhenParentSymlinked).toEqual([desktopWs]);
+  });
 });

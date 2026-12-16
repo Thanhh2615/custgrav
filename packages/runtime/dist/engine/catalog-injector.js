@@ -119,14 +119,15 @@ function getAdvertisedModelCapabilities(model) {
 }
 function mapListedCustomModel(model, includeSampling = false) {
     const cap = (0, kernel_1.detectModelCapabilities)(model);
+    const inputTokenLimit = (0, protobuf_codec_1.toProtoInt32)(advertisedMaxTokens(model, cap), 128000);
     return {
         name: model.name,
         version: '1.0',
         displayName: model.displayName,
         description: model.description,
         ...getAdvertisedModelCapabilities(model),
-        inputTokenLimit: (0, protobuf_codec_1.toProtoInt32)(advertisedMaxTokens(model, cap), 128000),
-        outputTokenLimit: (0, protobuf_codec_1.toProtoInt32)(cap.maxOutputTokens, 16384),
+        inputTokenLimit,
+        outputTokenLimit: (0, kernel_1.safeCatalogMaxOutputTokens)(inputTokenLimit, (0, protobuf_codec_1.toProtoInt32)(cap.maxOutputTokens, 16384)),
         supportedGenerationMethods: ['generateContent', 'countTokens'],
         ...(includeSampling ? { temperature: 0.7, topP: 0.9, topK: 40 } : {}),
     };
@@ -187,7 +188,10 @@ function buildCloudCodeCatalog(models, identities, upstream = {}, options) {
         const modelExperiments = (0, kernel_1.nativeModelExperiments)(model);
         const capabilities = getAdvertisedModelCapabilities(model);
         const maxTokens = (0, protobuf_codec_1.toProtoInt32)(model.contextWindow ? nativeCap.maxTokens : advertisedMaxTokens(model, cap), 128000);
-        const maxOutputTokens = (0, protobuf_codec_1.toProtoInt32)(cap.maxOutputTokens, 16384);
+        const protoMaxOutput = (0, protobuf_codec_1.toProtoInt32)(cap.maxOutputTokens, 16384);
+        const maxOutputTokens = (0, kernel_1.safeCatalogMaxOutputTokens)(maxTokens, protoMaxOutput);
+        const listInputTokenLimit = (0, protobuf_codec_1.toProtoInt32)(advertisedMaxTokens(model, cap), 128000);
+        const listOutputTokenLimit = (0, kernel_1.safeCatalogMaxOutputTokens)(listInputTokenLimit, protoMaxOutput);
         return {
             slug,
             mapEntry: {
@@ -214,8 +218,8 @@ function buildCloudCodeCatalog(models, identities, upstream = {}, options) {
                 displayName: labels.get(model.name),
                 description: model.description,
                 ...capabilities,
-                inputTokenLimit: (0, protobuf_codec_1.toProtoInt32)(advertisedMaxTokens(model, cap), 128000),
-                outputTokenLimit: maxOutputTokens,
+                inputTokenLimit: listInputTokenLimit,
+                outputTokenLimit: listOutputTokenLimit,
                 supportedGenerationMethods: ['generateContent', 'countTokens'],
             },
         };

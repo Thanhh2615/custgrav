@@ -10,12 +10,51 @@ window.addEventListener('DOMContentLoaded', () => {
   const IGNORED_MUTATION_SELECTOR =
     '[data-agy-context-ring], [data-agy-powertools-root], .pt-tip-pop, [data-markdown-root], ' +
     '[data-testid="planner-response-text"], [contenteditable="true"], .agy-trigger-effort';
-  const composerSelector =
-    '[data-testid="agent-input-box"], .no-focus-agent-input, ' +
-    '[role="combobox"][contenteditable="true"][aria-label="Message input"]';
-  const triggerSelector =
-    '[data-testid="model-selector-trigger"], button[aria-label*="Select model" i], ' +
-    'button[aria-label*="Choose model" i], button[aria-label*="Switch model" i]';
+  const LOCALIZED_COMPOSER_LABELS = [
+    'Message input',
+    'Ô nhập tin nhắn',
+    'メッセージ入力欄',
+    'Nachrichteneingabe',
+    'Entrada de mensaje',
+    'Saisie de message',
+    'Input pesan',
+    'Input del messaggio',
+    '메시지 입력란',
+    'Entrada de mensagem',
+    'Поле ввода сообщения',
+    'ช่องป้อนข้อความ',
+    'Mesaj girişi',
+    '消息输入框',
+    '訊息輸入框',
+  ] as const;
+  const LOCALIZED_TRIGGER_LABELS = [
+    'Select model',
+    'Choose model',
+    'Switch model',
+    'Chọn mô hình',
+    'モデルを選択',
+    'Modell auswählen',
+    'Seleccionar modelo',
+    'Sélectionner un modèle',
+    'Pilih model',
+    'Seleziona modello',
+    '모델 선택',
+    'Selecionar modelo',
+    'Выбрать модель',
+    'เลือกโมเดล',
+    'Model seç',
+    '选择模型',
+    '選取模型',
+  ] as const;
+  const composerSelector = [
+    '[data-testid="agent-input-box"]',
+    '.no-focus-agent-input',
+    ...LOCALIZED_COMPOSER_LABELS.map((label) => `[role="combobox"][contenteditable="true"][aria-label="${label}"]`),
+  ].join(', ');
+  const triggerSelector = [
+    '[data-testid="model-selector-trigger"]',
+    ...LOCALIZED_TRIGGER_LABELS.map((label) => `button[aria-label*="${label}" i]`),
+  ].join(', ');
   type Usage = {
     conversationId: string;
     source: 'measured' | 'estimated' | 'unavailable';

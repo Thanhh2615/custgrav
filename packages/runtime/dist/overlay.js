@@ -4,7 +4,7 @@ const __electron = require('electron');
 const __modules = {
   './types': function (exports, module) {
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.storageAPI = exports.STATIC_GOOGLE_PROVIDERS = exports.STATIC_ANTHROPIC_PROVIDERS = exports.LEGACY_ANTHROPIC_PROVIDERS = exports.ADAPTIVE_ANTHROPIC_PATTERN = exports.NO_THINK_PREFIX_PATTERN = exports.STANDARD_DEFAULT_EFFORTS = exports.NORMAL_REASONING_EFFORTS = exports.PROVIDER_DISPLAY_LABELS = exports.UI_PREFS_KEY = exports.PICKER_CACHE_KEY = exports.isUiError = exports.UiError = void 0;
+exports.storageAPI = exports.STATIC_GOOGLE_PROVIDERS = exports.STATIC_ANTHROPIC_PROVIDERS = exports.LEGACY_ANTHROPIC_PROVIDERS = exports.ADAPTIVE_ANTHROPIC_PATTERN = exports.NO_THINK_PREFIX_PATTERN = exports.STANDARD_DEFAULT_EFFORTS = exports.NORMAL_REASONING_EFFORTS = exports.PROVIDER_DISPLAY_LABELS = exports.UI_PREFS_KEY = exports.PICKER_GROUP_COLOR_IDS = exports.PICKER_GROUP_ICON_IDS = exports.DEFAULT_KNOWN_NATIVE_MODELS = exports.KNOWN_NATIVE_MODELS_KEY = exports.PICKER_GROUP_LAST_USED_KEY = exports.PICKER_GROUPS_CACHE_KEY = exports.PICKER_CACHE_KEY = exports.isUiError = exports.UiError = void 0;
 exports.createPreloadState = createPreloadState;
 exports.nonBlankText = nonBlankText;
 exports.requireSuccess = requireSuccess;
@@ -17,6 +17,31 @@ const i18n_1 = __load("./i18n");
 Object.defineProperty(exports, "UiError", { enumerable: true, get: function () { return i18n_1.UiError; } });
 Object.defineProperty(exports, "isUiError", { enumerable: true, get: function () { return i18n_1.isUiError; } });
 exports.PICKER_CACHE_KEY = 'agy_custom_models_picker_cache_v1';
+exports.PICKER_GROUPS_CACHE_KEY = 'agy_picker_groups_cache_v1';
+exports.PICKER_GROUP_LAST_USED_KEY = 'agy_picker_group_last_used_v1';
+exports.KNOWN_NATIVE_MODELS_KEY = 'agy_known_native_models_v1';
+exports.DEFAULT_KNOWN_NATIVE_MODELS = [
+    'Gemini 4 Neon',
+    'Gemini 4 Carbon',
+    'Gemini 4 Hydrogen',
+    'Claude Opus 5.5',
+    'Claude Sonnet 5.5',
+];
+exports.PICKER_GROUP_ICON_IDS = [
+    'layers',
+    'folder',
+    'hub',
+    'orbit',
+    'code',
+    'bolt',
+    'brain',
+    'terminal',
+    'grid',
+    'star',
+    'portal',
+    'flux',
+];
+exports.PICKER_GROUP_COLOR_IDS = ['auto', 'violet', 'sunset', 'ocean', 'rose', 'gold', 'jade'];
 exports.UI_PREFS_KEY = 'agy_custom_models_ui_prefs_v1';
 exports.PROVIDER_DISPLAY_LABELS = {
     openai: 'OpenAI',
@@ -81,11 +106,14 @@ function createPreloadState() {
         customModelsCache: { models: [], ts: 0 },
         providersCache: [],
         knownNativeLabels: new Set(),
+        knownNativeEffortGroupLabels: new Set(),
         customCatalogLabels: new Map(),
         ambiguousCustomModels: new Set(),
         pendingApplyNotice: undefined,
         orchestratorRolesConfig: null,
+        pickerGroupsConfig: null,
         onSyncModelTriggerEffort: () => { },
+        onSyncPickerGroups: () => { },
         onRenderCustomModelsList: async () => { },
         onModelsChanged: async () => { },
         onNotifyConfigChange: () => { },
@@ -99,6 +127,7 @@ function createPreloadState() {
         onOpenGateway: async () => { },
         onOpenDiagnostics: async () => { },
         onOpenOrchestratorRoles: async () => { },
+        onOpenPickerGroups: async () => { },
     };
 }
 exports.storageAPI = {
@@ -119,6 +148,10 @@ exports.storageAPI = {
     resetOrchestratorRolesConfig: (expectedRevision) => expectedRevision === undefined
         ? electron_1.ipcRenderer.invoke('storage:reset-orchestrator-roles-config')
         : electron_1.ipcRenderer.invoke('storage:reset-orchestrator-roles-config', expectedRevision),
+    getPickerGroups: () => electron_1.ipcRenderer.invoke('storage:get-picker-groups'),
+    savePickerGroups: (config, expectedRevision) => expectedRevision === undefined
+        ? electron_1.ipcRenderer.invoke('storage:save-picker-groups', config)
+        : electron_1.ipcRenderer.invoke('storage:save-picker-groups', config, expectedRevision),
     setNativeRoles: (name, nativeRoles, expectedNativeRoles) => electron_1.ipcRenderer.invoke('storage:save-custom-model', {
         action: 'set-native-roles',
         name,
@@ -187,7 +220,7 @@ function formatErrorMessage(error, fallback = '') {
 }
   },
   './host-dom-labels': function (exports, module) {
-/** Host-side Antigravity DOM label normalization and English/Vietnamese recognition. */
+/** Host-side Antigravity DOM label normalization and 15-locale recognition (Antigravity 2.41.1+). */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.normalizeHostLabel = normalizeHostLabel;
 exports.matchesHostLabel = matchesHostLabel;
@@ -195,30 +228,238 @@ exports.matchesHostLabelPrefix = matchesHostLabelPrefix;
 exports.hasHostMcpEvidence = hasHostMcpEvidence;
 exports.isHostByokBadgeActive = isHostByokBadgeActive;
 const HOST_LABEL_MAP = new Map([
-    ['settings', ['settings', 'cài đặt']],
+    [
+        'settings',
+        [
+            'settings',
+            'cài đặt',
+            'einstellungen',
+            'ajustes',
+            'paramètres',
+            'setelan',
+            'impostazioni',
+            '設定',
+            '설정',
+            'configurações',
+            'настройки',
+            'การตั้งค่า',
+            'ayarlar',
+            '设置',
+        ],
+    ],
     [
         'modelsUsage',
-        ['models & usage', 'models and usage', 'model settings', 'mô hình & mức sử dụng', 'mô hình và mức sử dụng'],
+        [
+            'models & usage',
+            'models and usage',
+            'model settings',
+            'mô hình & mức sử dụng',
+            'mô hình và mức sử dụng',
+            'modelle & nutzung',
+            'modelos y uso',
+            'modèles et utilisation',
+            'model & penggunaan',
+            'modelli e utilizzo',
+            'モデルと使用量',
+            '모델 및 사용량',
+            'modelos e uso',
+            'модели и использование',
+            'โมเดลและการใช้งาน',
+            'modeller ve kullanım',
+            '模型与用量',
+            '模型與用量',
+        ],
     ],
-    ['mcpServers', ['mcp servers', 'mcp', 'máy chủ mcp']],
-    ['refresh', ['refresh', 'làm mới']],
-    ['refreshQuota', ['refresh quota', 'làm mới quota', 'làm mới dữ liệu quota và credit']],
-    ['orchestratorModel', ['orchestrator model', 'model orchestrator']],
-    ['executorModel', ['executor model', 'model executor']],
-    ['viewUsage', ['view usage', 'xem mức sử dụng']],
-    ['thinkingEffort', ['thinking effort', 'mức độ suy luận']],
-    ['modelUsage', ['usage', 'model usage', 'mức sử dụng']],
-    ['model', ['model', 'mô hình']],
+    [
+        'mcpServers',
+        [
+            'mcp servers',
+            'mcp',
+            'máy chủ mcp',
+            'mcp-server',
+            'servidores de mcp',
+            'serveurs mcp',
+            'server mcp',
+            'mcp サーバー',
+            'mcp 서버',
+            'servidores mcp',
+            'mcp-серверы',
+            'เซิร์ฟเวอร์ mcp',
+            'mcp sunucuları',
+            'mcp 服务器',
+            'mcp 伺服器',
+        ],
+    ],
+    [
+        'refresh',
+        [
+            'refresh',
+            'refresh models',
+            'làm mới',
+            'aktualisieren',
+            'actualizar',
+            'actualiser',
+            'segarkan',
+            'perbarui',
+            'aggiorna',
+            '更新',
+            '새로고침',
+            'atualizar',
+            'обновить',
+            'รีเฟรช',
+            'yenile',
+            '刷新',
+            '重新整理',
+        ],
+    ],
+    [
+        'refreshQuota',
+        [
+            'refresh quota',
+            'refresh quota and credit data',
+            'refresh plan and quota',
+            'làm mới quota',
+            'làm mới dữ liệu quota và credit',
+            'làm mới dữ liệu hạn mức và tín dụng',
+            'daten zu kontingent und credits aktualisieren',
+            'actualizar datos de cuota y créditos',
+            'actualiser les données de quota et de crédits',
+            'segarkan data kuota dan kredit',
+            'aggiorna i dati su quota e crediti',
+            '割り当てとクレジットのデータを更新',
+            '할당량 및 크레딧 데이터 새로고침',
+            'atualizar dados de cota e créditos',
+            'обновить данные о квоте и ии-бонусах',
+            'รีเฟรชข้อมูลโควต้าและเครดิต',
+            'kota ve kredi verilerini yenile',
+            '刷新配额和 ai 点数数据',
+            '重新整理配額和點數資料',
+        ],
+    ],
+    [
+        'orchestratorModel',
+        [
+            'orchestrator model',
+            'model orchestrator',
+            'mô hình trình điều phối',
+            'mô hình điều phối',
+            'orchestrator-modell',
+            'modelo orquestador',
+            'modelo de orquestador',
+            'modèle orchestrateur',
+            'modello orchestratore',
+            'オーケストレータ モデル',
+            'オーケストレーター モデル',
+            '오케스트레이터 모델',
+            'orchestrator 모델',
+            'modelo orquestrador',
+            'модель-оркестратор',
+            'โมเดล orchestrator',
+            'orkestratör modeli',
+            'orchestrator modeli',
+            '编排器模型',
+            'orchestrator 模型',
+            '協調器模型',
+        ],
+    ],
+    [
+        'executorModel',
+        [
+            'executor model',
+            'model executor',
+            'mô hình trình thực thi',
+            'mô hình thực thi',
+            'executor-modell',
+            'modelo ejecutor',
+            'modelo de ejecutor',
+            'modèle exécuteur',
+            'modello esecutore',
+            'エグゼキュータ モデル',
+            'エグゼキューター モデル',
+            '실행기 모델',
+            'executor 모델',
+            'modelo executor',
+            'модель-исполнитель',
+            'โมเดล executor',
+            'yürütücü modeli',
+            'executor modeli',
+            '执行器模型',
+            '執行器模型',
+        ],
+    ],
+    [
+        'viewUsage',
+        [
+            'view usage',
+            'xem mức sử dụng',
+            'nutzung ansehen',
+            'ver uso',
+            "afficher l'utilisation",
+            'lihat penggunaan',
+            'visualizza utilizzo',
+            '使用量を表示',
+            '사용량 보기',
+            'посмотреть использование',
+            'ดูการใช้งาน',
+            'kullanımı görüntüle',
+            '查看用量',
+        ],
+    ],
+    [
+        'thinkingEffort',
+        [
+            'thinking effort',
+            'mức độ suy luận',
+            'mức độ tư duy',
+            'denkaufwand',
+            'esfuerzo de razonamiento',
+            'effort de réflexion',
+            'upaya penalaran',
+            'sforzo di ragionamento',
+            '思考レベル',
+            '사고 수준',
+            'esforço de raciocínio',
+            'уровень рассуждений',
+            'ระดับการคิด',
+            'düşünme çabası',
+            '思考力度',
+            '思考程度',
+        ],
+    ],
+    [
+        'modelUsage',
+        [
+            'usage',
+            'model usage',
+            'mức sử dụng',
+            'nutzung',
+            'uso',
+            'utilisation',
+            'penggunaan',
+            'utilizzo',
+            '使用量',
+            '사용량',
+            'использование',
+            'การใช้งาน',
+            'kullanım',
+            '用量',
+        ],
+    ],
+    ['model', ['model', 'mô hình', 'modell', 'modelo', 'modèle', 'modello', 'モデル', '모델', 'модель', 'โมเดล', '模型']],
 ]);
+const BYOK_INACTIVE_PATTERN = /(?:^|[^\p{L}\p{N}])(?:inactive|inaktiv|inactiv[aeo]|inactif|inattiv[ao]|inativ[ao]|nonaktif|nicht\s+aktiv|no\s+activ[ao]|non\s+acti[fv][ae]?|non\s+attiv[ao]|não\s+ativ[ao]|tidak\s+aktif|(?:etkin|aktif)\s+değil|devre\s+dışı|неактив\p{L}*|не\s+актив\p{L}*)(?:$|[^\p{L}\p{N}])|(?:không|chưa|ngừng)(?:\s+(?:còn|được|thể))?\s+(?:hoạt động|kích hoạt)|(?:無効|非アクティブ|비활성|미활성|활성화되지|ไม่(?:ได้)?ใช้งาน|ปิดใช้งาน|未启用|未啟用|已停用|停用|未使用|不可用|无可用|無可用|非使用中)/iu;
+const BYOK_ACTIVE_BADGE_PATTERN = /^(?:(?:byok|api\s*keys?|status)\s*[:：\-–—]\s*)?(?:active|aktiv|activ[aeo]|actif|aktif|attiv[ao]|ativ[ao]|etkin|активен|активна|активно|đang\s+hoạt\s+động|hoạt\s+động|(?:đang|đã)\s+kích\s+hoạt|有効|アクティブ|활성|ใช้งานอยู่|使用中|可用|已启用|已啟用)(?:\s*(?:[:：\-–—·•]|\([^)]*\)|（[^）]*）).*)?$/iu;
 function normalizeHostLabel(text) {
     if (typeof text !== 'string')
         return '';
     return text
         .normalize('NFC')
         .replace(/\u00a0/g, ' ')
+        .replace(/[\u2018\u2019]/g, "'")
         .replace(/\s+/g, ' ')
         .trim()
-        .toLowerCase();
+        .toLowerCase()
+        .replace(/i\u0307/g, 'i');
 }
 function matchesHostLabel(kind, text) {
     const normalized = normalizeHostLabel(text);
@@ -242,10 +483,14 @@ function matchesHostLabelPrefix(kind, text) {
         const boundary = normalized.charAt(alias.length);
         if (boundary === ' ' ||
             boundary === ':' ||
+            boundary === '：' ||
+            boundary === ',' ||
+            boundary === '、' ||
             boundary === '-' ||
             boundary === '–' ||
             boundary === '—' ||
-            boundary === '(') {
+            boundary === '(' ||
+            boundary === '（') {
             return true;
         }
     }
@@ -255,16 +500,15 @@ function hasHostMcpEvidence(text) {
     const normalized = normalizeHostLabel(text);
     if (!normalized)
         return false;
-    return (/\bmcp\b/i.test(normalized) || normalized.includes('model context protocol') || normalized.includes('máy chủ mcp'));
+    return /(?:^|[^a-z0-9])mcp(?:$|[^a-z0-9])/i.test(normalized) || normalized.includes('model context protocol');
 }
 function isHostByokBadgeActive(text) {
     const normalized = normalizeHostLabel(text);
     if (!normalized)
         return false;
-    if (/\binactive\b/i.test(normalized) || /(?:không|chưa|ngừng)\s+(?:hoạt động|kích hoạt)/i.test(normalized)) {
+    if (BYOK_INACTIVE_PATTERN.test(normalized))
         return false;
-    }
-    return /\bactive\b/i.test(normalized) || /(?:đang\s+hoạt động|hoạt động|(?:đang|đã)\s+kích hoạt)/i.test(normalized);
+    return BYOK_ACTIVE_BADGE_PATTERN.test(normalized);
 }
   },
   './ui-messages': function (exports, module) {
@@ -420,6 +664,7 @@ exports.enMessages = {
     'picker.searchPlaceholder': 'Search models…',
     'picker.searchAria': 'Search models',
     'picker.noMatchingModels': 'No matching models',
+    'picker.openModelSettings': 'Model settings',
     'picker.thinkingEffort': 'Thinking effort',
     'picker.thinkingEffortFor': 'Thinking effort for {model}: {effort}',
     'picker.thinkingEffortForTitle': 'Thinking effort for {model}',
@@ -1074,6 +1319,75 @@ exports.enMessages = {
     'fleet.remove': 'Remove',
     'fleet.reconnect': 'Reconnect',
     'fleet.checkingPoolQuotas': 'Checking each model pool’s quota…',
+    // Model Groups
+    'settings.modelGroups': 'Model groups',
+    'settings.modelGroupsTooltip': 'Organize built-in and custom models into hoverable submenu groups in the model picker',
+    'models.pickerGroup': 'Picker group',
+    'models.pickerGroupNone': 'None (ungrouped)',
+    'models.pickerGroupManage': 'Manage groups…',
+    'models.pickerGroupInfo': 'Optional folder group for this model in the primary model picker. Each model belongs to at most one group',
+    'groups.modalTitle': 'Model groups',
+    'groups.modalSubtitle': 'Group built-in and custom models into hoverable submenus in the model picker',
+    'groups.newGroup': 'New group',
+    'groups.autoByProvider': 'Group by provider',
+    'groups.autoByProviderTip': 'Create or fill groups automatically from ungrouped custom models by provider',
+    'groups.autoByProviderAdded': 'Assigned {count} model(s) across provider groups. Save groups to apply.',
+    'groups.autoByProviderNone': 'All enabled custom models are already grouped.',
+    'groups.emptyList': 'No model groups yet. Create a group or auto-group by provider.',
+    'groups.selectPrompt': 'Select a group on the left or create a new one to configure its icon and models.',
+    'groups.nameLabel': 'Group name',
+    'groups.namePlaceholder': 'e.g. Coding, Fast, Reasoning',
+    'groups.iconLabel': 'Group icon',
+    'groups.colorLabel': 'Color theme',
+    'groups.previewLabel': 'Picker preview',
+    'groups.previewSampleActive': 'Active model',
+    'groups.membersLabel': 'Models in this group',
+    'groups.membersFilterPlaceholder': 'Filter built-in or custom models…',
+    'groups.filterAll': 'All',
+    'groups.filterSelected': 'Selected',
+    'groups.filterUngrouped': 'Ungrouped',
+    'groups.filterBuiltin': 'Built-in',
+    'groups.filterCustom': 'Custom',
+    'groups.selectFiltered': 'Select filtered',
+    'groups.clearGroup': 'Clear all',
+    'groups.addNativePlaceholder': 'Add built-in model name (e.g. Gemini 4 Argon)',
+    'groups.addNativeBtn': 'Add',
+    'groups.badgeBuiltin': 'Built-in',
+    'groups.badgeCustom': 'Custom',
+    'groups.inOtherGroup': 'In "{group}" — click to move here',
+    'groups.moveUp': 'Move group up',
+    'groups.moveDown': 'Move group down',
+    'groups.deleteGroup': 'Delete group',
+    'groups.saveGroups': 'Save groups',
+    'groups.savedNotice': 'Saved {count} model group(s).',
+    'groups.loadError': 'Could not load model groups.',
+    'groups.saveError': 'Could not save model groups.',
+    'groups.nameRequired': 'Every group needs a non-empty name.',
+    'groups.duplicateName': 'Group name "{name}" is duplicated.',
+    'groups.corruptLoadedStatus': 'Model Groups file is invalid and using fallback defaults. Saving will overwrite it cleanly.',
+    'groups.footerNote': 'Groups apply immediately in the primary model picker (below built-in models, above ungrouped custom models).',
+    'groups.noMatchingModels': 'No models match this filter.',
+    'groups.pickerMenuAria': '{group} models',
+    'groups.defaultName': 'Group {index}',
+    'groups.icon.layers': 'Prism Stack',
+    'groups.icon.folder': 'Hex Vault',
+    'groups.icon.hub': 'Tri-Node Hub',
+    'groups.icon.orbit': 'Quantum Orbit',
+    'groups.icon.code': 'Code Spark',
+    'groups.icon.bolt': 'Hyper Bolt',
+    'groups.icon.brain': 'Neural Bloom',
+    'groups.icon.terminal': 'Local Core',
+    'groups.icon.grid': 'Pulse Matrix',
+    'groups.icon.star': 'Nova Star',
+    'groups.icon.portal': 'Portal Arch',
+    'groups.icon.flux': 'Deep Flux',
+    'groups.color.auto': 'Icon default',
+    'groups.color.violet': 'Nebula Violet',
+    'groups.color.sunset': 'Sunset Coral',
+    'groups.color.ocean': 'Ocean Blue',
+    'groups.color.rose': 'Ruby Rose',
+    'groups.color.gold': 'Amber Gold',
+    'groups.color.jade': 'Emerald Jade',
 };
 exports.viMessages = {
     // Common
@@ -1224,6 +1538,7 @@ exports.viMessages = {
     'picker.searchPlaceholder': 'Tìm mô hình…',
     'picker.searchAria': 'Tìm mô hình',
     'picker.noMatchingModels': 'Không có mô hình khớp',
+    'picker.openModelSettings': 'Cài đặt mô hình',
     'picker.thinkingEffort': 'Mức độ suy luận',
     'picker.thinkingEffortFor': 'Mức độ suy luận cho {model}: {effort}',
     'picker.thinkingEffortForTitle': 'Mức độ suy luận cho {model}',
@@ -1878,6 +2193,75 @@ exports.viMessages = {
     'fleet.remove': 'Gỡ',
     'fleet.reconnect': 'Kết nối lại',
     'fleet.checkingPoolQuotas': 'Đang kiểm tra hạn mức từng pool mô hình…',
+    // Model Groups
+    'settings.modelGroups': 'Nhóm mô hình',
+    'settings.modelGroupsTooltip': 'Gom mô hình có sẵn và mô hình tùy chỉnh thành các nhóm submenu trong bộ chọn mô hình',
+    'models.pickerGroup': 'Nhóm trong bộ chọn',
+    'models.pickerGroupNone': 'Không thuộc nhóm nào',
+    'models.pickerGroupManage': 'Quản lý nhóm…',
+    'models.pickerGroupInfo': 'Nhóm thư mục tùy chọn cho mô hình này trong bộ chọn mô hình chính. Mỗi mô hình thuộc tối đa một nhóm',
+    'groups.modalTitle': 'Nhóm mô hình',
+    'groups.modalSubtitle': 'Gom các mô hình có sẵn và mô hình tùy chỉnh thành submenu trong bộ chọn mô hình',
+    'groups.newGroup': 'Nhóm mới',
+    'groups.autoByProvider': 'Tạo theo nhà cung cấp',
+    'groups.autoByProviderTip': 'Tự tạo hoặc thêm các mô hình tùy chỉnh chưa gom nhóm theo từng nhà cung cấp',
+    'groups.autoByProviderAdded': 'Đã xếp {count} mô hình vào các nhóm theo nhà cung cấp. Bấm Lưu nhóm để áp dụng.',
+    'groups.autoByProviderNone': 'Tất cả mô hình tùy chỉnh đang bật đều đã nằm trong nhóm.',
+    'groups.emptyList': 'Chưa có nhóm mô hình nào. Hãy tạo nhóm mới hoặc tạo nhanh theo nhà cung cấp.',
+    'groups.selectPrompt': 'Chọn một nhóm ở bên trái hoặc tạo nhóm mới để chỉnh biểu tượng và danh sách mô hình.',
+    'groups.nameLabel': 'Tên nhóm',
+    'groups.namePlaceholder': 'vd. Coding, Nhanh, Suy luận',
+    'groups.iconLabel': 'Biểu tượng nhóm',
+    'groups.colorLabel': 'Bảng màu',
+    'groups.previewLabel': 'Xem trước trong Picker',
+    'groups.previewSampleActive': 'Model đang chọn',
+    'groups.membersLabel': 'Mô hình trong nhóm này',
+    'groups.membersFilterPlaceholder': 'Lọc mô hình có sẵn hoặc tùy chỉnh…',
+    'groups.filterAll': 'Tất cả',
+    'groups.filterSelected': 'Đã chọn',
+    'groups.filterUngrouped': 'Chưa nhóm',
+    'groups.filterBuiltin': 'Có sẵn',
+    'groups.filterCustom': 'Tùy chỉnh',
+    'groups.selectFiltered': 'Chọn tất cả đang lọc',
+    'groups.clearGroup': 'Bỏ chọn hết',
+    'groups.addNativePlaceholder': 'Thêm tên mô hình có sẵn (vd. Gemini 4 Argon)',
+    'groups.addNativeBtn': 'Thêm',
+    'groups.badgeBuiltin': 'Có sẵn',
+    'groups.badgeCustom': 'Tùy chỉnh',
+    'groups.inOtherGroup': 'Đang ở "{group}" — bấm để chuyển sang đây',
+    'groups.moveUp': 'Đưa nhóm lên',
+    'groups.moveDown': 'Đưa nhóm xuống',
+    'groups.deleteGroup': 'Xóa nhóm',
+    'groups.saveGroups': 'Lưu nhóm',
+    'groups.savedNotice': 'Đã lưu {count} nhóm mô hình.',
+    'groups.loadError': 'Không thể tải danh sách nhóm mô hình.',
+    'groups.saveError': 'Không thể lưu nhóm mô hình.',
+    'groups.nameRequired': 'Mỗi nhóm cần có tên không để trống.',
+    'groups.duplicateName': 'Tên nhóm "{name}" bị trùng lặp.',
+    'groups.corruptLoadedStatus': 'Tệp cấu hình nhóm mô hình bị lỗi và đang dùng mặc định. Bấm lưu để ghi lại tệp sạch.',
+    'groups.footerNote': 'Nhóm áp dụng ngay trong bộ chọn mô hình chính (dưới các mô hình có sẵn lẻ, trên các mô hình tùy chỉnh lẻ).',
+    'groups.noMatchingModels': 'Không có mô hình nào khớp bộ lọc này.',
+    'groups.pickerMenuAria': 'Các mô hình trong nhóm {group}',
+    'groups.defaultName': 'Nhóm {index}',
+    'groups.icon.layers': 'Tầng Pha Lê',
+    'groups.icon.folder': 'Lăng Kính Lục Giác',
+    'groups.icon.hub': 'Cụm Tam Giác',
+    'groups.icon.orbit': 'Quỹ Đạo Lượng Tử',
+    'groups.icon.code': 'Lập Trình',
+    'groups.icon.bolt': 'Siêu Tốc',
+    'groups.icon.brain': 'Suy Luận Sâu',
+    'groups.icon.terminal': 'Local / CLI',
+    'groups.icon.grid': 'Ma Trận Nút',
+    'groups.icon.star': 'Ngôi Sao Nova',
+    'groups.icon.portal': 'Cổng Gateway',
+    'groups.icon.flux': 'Sóng Deep Flux',
+    'groups.color.auto': 'Mặc định icon',
+    'groups.color.violet': 'Tím Nebula',
+    'groups.color.sunset': 'Cam Hoàng Hôn',
+    'groups.color.ocean': 'Xanh Đại Dương',
+    'groups.color.rose': 'Hồng Ruby',
+    'groups.color.gold': 'Vàng Hổ Phách',
+    'groups.color.jade': 'Lục Bảo',
 };
   },
   './i18n': function (exports, module) {
@@ -2396,7 +2780,7 @@ function disposeUiLocale() {
   },
   './theme-and-dom': function (exports, module) {
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.NATIVE_REFRESH_PATH = exports.NATIVE_SEARCH_PATH = exports.NATIVE_CHEVRON_RIGHT_PATH = exports.DEFAULT_UPDATE_CMD = exports.DEFAULT_UPSTREAM_REPO = void 0;
+exports.ROLE_SUBMENU_PREFIX_RE = exports.NATIVE_EFFORT_WORD_RE = exports.NATIVE_SETTINGS_PATH = exports.NATIVE_REFRESH_PATH = exports.NATIVE_SEARCH_PATH = exports.NATIVE_CHEVRON_RIGHT_PATH = exports.DEFAULT_UPDATE_CMD = exports.DEFAULT_UPSTREAM_REPO = void 0;
 exports.formatProviderDisplayName = formatProviderDisplayName;
 exports.sanitizeUpdateCommand = sanitizeUpdateCommand;
 exports.readUiPrefs = readUiPrefs;
@@ -2416,8 +2800,15 @@ exports.savedEffortLabel = savedEffortLabel;
 exports.renderReasoningLabel = renderReasoningLabel;
 exports.createCustomModelIconSvg = createCustomModelIconSvg;
 exports.createCustomModelIconWrap = createCustomModelIconWrap;
+exports.normalizePickerGroupIcon = normalizePickerGroupIcon;
+exports.normalizePickerGroupColor = normalizePickerGroupColor;
+exports.getPickerGroupPaletteStops = getPickerGroupPaletteStops;
+exports.getPickerGroupSwatchGradient = getPickerGroupSwatchGradient;
+exports.createPickerGroupIconSvg = createPickerGroupIconSvg;
+exports.createPickerGroupIconWrap = createPickerGroupIconWrap;
 exports.mountCustomRowIcon = mountCustomRowIcon;
 exports.createNativeSvg = createNativeSvg;
+exports.createSettingsIcon = createSettingsIcon;
 exports.hasNativeAntigravityTheme = hasNativeAntigravityTheme;
 exports.isNativeMenuRowSelected = isNativeMenuRowSelected;
 exports.isOwnedByMenu = isOwnedByMenu;
@@ -2426,6 +2817,9 @@ exports.cloneNativeSvg = cloneNativeSvg;
 exports.createChevronIcon = createChevronIcon;
 exports.createCheckIcon = createCheckIcon;
 exports.findFirstTextLeafBefore = findFirstTextLeafBefore;
+exports.canonicalPickerMemberKey = canonicalPickerMemberKey;
+exports.ensureBodyPanelZIndex = ensureBodyPanelZIndex;
+exports.positionAnchoredFlyoutPanel = positionAnchoredFlyoutPanel;
 exports.sampleNativeMutedEffortStyle = sampleNativeMutedEffortStyle;
 exports.readTextExcluding = readTextExcluding;
 exports.rowOriginalText = rowOriginalText;
@@ -2434,6 +2828,13 @@ exports.createInfoIcon = createInfoIcon;
 exports.projectPickerModel = projectPickerModel;
 exports.readPickerModelCache = readPickerModelCache;
 exports.writePickerModelCache = writePickerModelCache;
+exports.readPickerGroupsCache = readPickerGroupsCache;
+exports.writePickerGroupsCache = writePickerGroupsCache;
+exports.readPickerGroupLastUsed = readPickerGroupLastUsed;
+exports.recordPickerGroupLastUsed = recordPickerGroupLastUsed;
+exports.isHostRoleMenuLabel = isHostRoleMenuLabel;
+exports.readKnownNativeModels = readKnownNativeModels;
+exports.recordKnownNativeModels = recordKnownNativeModels;
 exports.syncPickerCache = syncPickerCache;
 exports.element = element;
 exports.setStatus = setStatus;
@@ -2783,6 +3184,7 @@ function renderReasoningLabel(value, trigger, model) {
 exports.NATIVE_CHEVRON_RIGHT_PATH = 'M517.85-480l-184-184L376-706.15L602.15-480L376-253.85L333.85-296l184-184Z';
 exports.NATIVE_SEARCH_PATH = 'M784-120L532-372q-30,24-69,38t-83,14q-109,0-184.5-75.5T120-580t75.5-184.5T380-840t184.5,75.5T640-580q0,44-14,83t-38,69l252,252l-56,56ZM380-400q75,0 127.5-52.5T560-580t-52.5-127.5T380-760t-127.5,52.5T200-580t52.5,127.5T380-400Z';
 exports.NATIVE_REFRESH_PATH = 'M480-160q-134,0-227-93t-93-227t93-227t227-93q69,0 132,28.5T720-690v-110h80v280H520v-80h168q-32-56-87.5-88T480-720q-100,0-170,70t-70,170t70,170t170,70q77,0 139-44t87-116h84q-28,106-114,173t-196,67Z';
+exports.NATIVE_SETTINGS_PATH = 'M387.69-100L372.46-221.85q-16.08-5.38-32.96-15.08t-30.19-20.77L196.46-210L104.16-370l97.61-73.77q-1.38-8.92-1.96-17.92t-0.58-17.92q0-8.54 0.58-17.35t1.96-19.27L104.16-590l92.31-159.23l112.46,47.31q14.46-11.46 30.89-20.96t32.27-15.27L387.69-860H572.31l15.23,122.23q18,6.54 32.58,15.27t29.42,20.58l114-47.31L855.84-590l-99.15,74.92q2.15,9.69 2.35,18.12T759.23-480q0,8.15-0.38,16.58t-2.77,19.27L854.46-370L762.15-210L649.54-258.08q-14.85,11.85-30.31,20.96t-31.69,14.88L572.31-100H387.69ZM440-160h78.62L533-267.15q30.62-8 55.96-22.73t48.88-37.88L737.23-286l39.38-68l-86.77-65.38q5-15.54 6.81-30.46T698.46-480q0-15.62-1.81-30.15t-6.81-29.69L777.38-606L738-674L637.46-631.62q-20.08-21.46-48.12-37.92t-56.73-23.31L520-800H440.62L427.38-693.23q-30.62,7.23-56.54,22.15t-49.46,38.46L222-674l-39.38,68L269-541.62q-5,14.23-7,29.62t-2,32.38Q260-464 262-449t6.62,29.62l-86,65.38L222-286l99-42q22.77,23.38 48.69,38.31T427-266.77L440-160Zm40.46-200q49.92,0 84.96-35.04T600.46-480t-35.04-84.96T480.46-600q-50.54,0-85.27,35.04T360.46-480t34.73,84.96T480.46-360ZM480-480Z';
 const NATIVE_CHECK_PATH = 'M382-339.38L727.54-684.92q8.92-8.92 20.88-9.12t21.27,9.12T779-663.54t-9.31,21.38l-362.38,363Q396.46-268.31 382-268.31t-25.31-10.85l-167-167q-8.92-8.92-8.81-21.19t9.42-21.58t21.38-9.31t21.38,9.31L382-339.38Z';
 const NATIVE_INFO_PATH = 'M450-290h60V-520H450v230Zm52.92-307.75q9.38-9.29 9.38-23.02t-9.29-23.02T480-653.07t-23.02,9.29t-9.29,23.02t9.38,23.02T480-588.46t22.92-9.29ZM480.07-100q-78.84,0-148.2-29.92T211.18-211.13T129.93-331.76T100-479.93t29.92-148.2t81.21-120.68t120.63-81.25T479.93-860t148.2,29.92t120.68,81.21t81.25,120.63T860-480.07t-29.92,148.2T748.87-211.18T628.24-129.93T480.07-100ZM480-160q134,0 227-93t93-227T707-707T480-800T253-707T160-480t93,227t227,93Zm0-320Z';
 let customModelIconSeq = 0;
@@ -2839,6 +3241,255 @@ function createCustomModelIconWrap(extraClass = '') {
     const wrap = element('i', extraClass ? `agy-custom-model-icon ${extraClass}` : 'agy-custom-model-icon');
     wrap.setAttribute('aria-hidden', 'true');
     wrap.append(createCustomModelIconSvg(14));
+    return wrap;
+}
+const PICKER_GROUP_COLOR_PALETTES = {
+    violet: ['#C084FC', '#818CF8', '#6366F1'],
+    sunset: ['#FBBF24', '#FB923C', '#F43F5E'],
+    ocean: ['#38BDF8', '#3B82F6', '#6366F1'],
+    rose: ['#FB7185', '#EC4899', '#A855F7'],
+    gold: ['#FDE047', '#F59E0B', '#EA580C'],
+    jade: ['#A3E635', '#34D399', '#0EA5E9'],
+};
+const PICKER_GROUP_ICON_DEFAULT_STOPS = {
+    layers: ['#C084FC', '#E879F9', '#6366F1'],
+    folder: ['#FBBF24', '#F97316', '#F43F5E'],
+    hub: ['#FACC15', '#FB923C', '#F97316'],
+    orbit: ['#C084FC', '#F472B6', '#FB7185'],
+    code: ['#818CF8', '#38BDF8', '#2DD4BF'],
+    bolt: ['#FDE047', '#F59E0B', '#EA580C'],
+    brain: ['#F472B6', '#A855F7', '#6366F1'],
+    terminal: ['#A3E635', '#22C55E', '#10B981'],
+    grid: ['#60A5FA', '#22D3EE', '#A78BFA'],
+    star: ['#FDE047', '#FB923C', '#F43F5E'],
+    portal: ['#FB923C', '#F43F5E', '#A855F7'],
+    flux: ['#38BDF8', '#6366F1', '#C084FC'],
+};
+const VALID_PICKER_GROUP_ICONS = new Set(types_1.PICKER_GROUP_ICON_IDS);
+const VALID_PICKER_GROUP_COLORS = new Set(types_1.PICKER_GROUP_COLOR_IDS);
+let pickerGroupGradSeq = 0;
+function normalizePickerGroupIcon(value) {
+    return typeof value === 'string' && VALID_PICKER_GROUP_ICONS.has(value) ? value : 'layers';
+}
+function normalizePickerGroupColor(value) {
+    return typeof value === 'string' && VALID_PICKER_GROUP_COLORS.has(value) ? value : 'auto';
+}
+function getPickerGroupPaletteStops(icon, color) {
+    const safeColor = normalizePickerGroupColor(color);
+    if (safeColor !== 'auto')
+        return PICKER_GROUP_COLOR_PALETTES[safeColor];
+    return PICKER_GROUP_ICON_DEFAULT_STOPS[normalizePickerGroupIcon(icon)];
+}
+function getPickerGroupSwatchGradient(color) {
+    const safeColor = normalizePickerGroupColor(color);
+    if (safeColor === 'auto') {
+        return 'linear-gradient(135deg, #C084FC, #38BDF8 50%, #FBBF24)';
+    }
+    const stops = PICKER_GROUP_COLOR_PALETTES[safeColor];
+    return `linear-gradient(135deg, ${stops[0]}, ${stops[1]} 55%, ${stops[2]})`;
+}
+function svgEl(ns, tag, attrs) {
+    const node = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+        node.setAttribute(k, v);
+    }
+    return node;
+}
+function createPickerGroupIconSvg(icon = 'layers', size = 14, color) {
+    const safeIcon = normalizePickerGroupIcon(icon);
+    const stops = getPickerGroupPaletteStops(safeIcon, color);
+    const ns = 'http://www.w3.org/2000/svg';
+    const seq = ++pickerGroupGradSeq;
+    const g1 = `agy-grp-g1-${seq}`;
+    const g2 = `agy-grp-g2-${seq}`;
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('aria-hidden', 'true');
+    const defs = document.createElementNS(ns, 'defs');
+    const grad1 = svgEl(ns, 'linearGradient', {
+        id: g1,
+        x1: '2',
+        y1: '2',
+        x2: '22',
+        y2: '22',
+        gradientUnits: 'userSpaceOnUse',
+    });
+    grad1.append(svgEl(ns, 'stop', { offset: '0%', 'stop-color': stops[0] }), svgEl(ns, 'stop', { offset: '55%', 'stop-color': stops[1] }), svgEl(ns, 'stop', { offset: '100%', 'stop-color': stops[2] }));
+    const grad2 = svgEl(ns, 'linearGradient', {
+        id: g2,
+        x1: '22',
+        y1: '2',
+        x2: '2',
+        y2: '22',
+        gradientUnits: 'userSpaceOnUse',
+    });
+    grad2.append(svgEl(ns, 'stop', { offset: '0%', 'stop-color': stops[1] }), svgEl(ns, 'stop', { offset: '100%', 'stop-color': stops[2] }));
+    defs.append(grad1, grad2);
+    svg.append(defs);
+    const u1 = `url(#${g1})`;
+    const u2 = `url(#${g2})`;
+    switch (safeIcon) {
+        case 'layers':
+            // Prism Stack: floating faceted isometric diamond + dual layered chevrons
+            svg.append(svgEl(ns, 'path', { d: 'M12 2.4 20.4 7.2 12 12 3.6 7.2 12 2.4Z', fill: u1 }), svgEl(ns, 'path', {
+                d: 'M4.2 11.4 12 15.8 19.8 11.4',
+                stroke: u2,
+                'stroke-width': '2.1',
+                'stroke-linecap': 'round',
+                'stroke-linejoin': 'round',
+            }), svgEl(ns, 'path', {
+                d: 'M5.4 16.1 12 19.9 18.6 16.1',
+                stroke: u1,
+                'stroke-width': '2.1',
+                'stroke-linecap': 'round',
+                'stroke-linejoin': 'round',
+                opacity: '0.88',
+            }));
+            break;
+        case 'folder':
+            // Hex Vault: 3-facet isometric hexagon prism with luminous core
+            svg.append(svgEl(ns, 'path', { d: 'M12 2.2 20.2 6.9 12 11.6 3.8 6.9 12 2.2Z', fill: u1 }), svgEl(ns, 'path', { d: 'M3.8 6.9 12 11.6V21.2L3.8 16.5V6.9Z', fill: u2, opacity: '0.92' }), svgEl(ns, 'path', { d: 'M20.2 6.9 12 11.6V21.2L20.2 16.5V6.9Z', fill: u1, opacity: '0.62' }), svgEl(ns, 'circle', { cx: '12', cy: '11.6', r: '2.1', fill: '#ffffff', opacity: '0.9' }));
+            break;
+        case 'hub':
+            // Tri-Node Hub: equilateral triangle constellation with luminous core
+            svg.append(svgEl(ns, 'path', {
+                d: 'M12 5.4 18.2 16.6H5.8L12 5.4Z',
+                stroke: u1,
+                'stroke-width': '2',
+                'stroke-linejoin': 'round',
+            }), svgEl(ns, 'circle', { cx: '12', cy: '5.2', r: '2.6', fill: u1 }), svgEl(ns, 'circle', { cx: '18.3', cy: '16.8', r: '2.6', fill: u2 }), svgEl(ns, 'circle', { cx: '5.7', cy: '16.8', r: '2.6', fill: u2 }), svgEl(ns, 'circle', { cx: '12', cy: '12.8', r: '1.9', fill: '#ffffff', opacity: '0.92' }));
+            break;
+        case 'orbit':
+            // Quantum Orbit: dual crossed orbital ellipses + solid core & satellite
+            svg.append(svgEl(ns, 'ellipse', {
+                cx: '12',
+                cy: '12',
+                rx: '9',
+                ry: '4.1',
+                transform: 'rotate(-35 12 12)',
+                stroke: u1,
+                'stroke-width': '1.9',
+            }), svgEl(ns, 'ellipse', {
+                cx: '12',
+                cy: '12',
+                rx: '9',
+                ry: '4.1',
+                transform: 'rotate(35 12 12)',
+                stroke: u2,
+                'stroke-width': '1.9',
+                opacity: '0.88',
+            }), svgEl(ns, 'circle', { cx: '12', cy: '12', r: '2.7', fill: u1 }), svgEl(ns, 'circle', { cx: '19.3', cy: '6.8', r: '1.6', fill: u2 }));
+            break;
+        case 'code':
+            // Code Spark: bold sculpted brackets framing a 4-point center spark
+            svg.append(svgEl(ns, 'path', {
+                d: 'M8.4 6.2 3.2 12l5.2 5.8',
+                stroke: u1,
+                'stroke-width': '2.4',
+                'stroke-linecap': 'round',
+                'stroke-linejoin': 'round',
+            }), svgEl(ns, 'path', {
+                d: 'M15.6 6.2 20.8 12l-5.2 5.8',
+                stroke: u2,
+                'stroke-width': '2.4',
+                'stroke-linecap': 'round',
+                'stroke-linejoin': 'round',
+            }), svgEl(ns, 'path', {
+                d: 'M12 7.6 13.6 10.6 16.4 12 13.6 13.4 12 16.4 10.4 13.4 7.6 12 10.4 10.6 12 7.6Z',
+                fill: u1,
+            }));
+            break;
+        case 'bolt':
+            // Hyper Bolt: sculpted lightning shard + trailing accent spark
+            svg.append(svgEl(ns, 'path', { d: 'M13.6 2.4 5.2 13.1h5.8L9.6 21.6 18.8 10.5h-5.6L13.6 2.4Z', fill: u1 }), svgEl(ns, 'circle', { cx: '18.6', cy: '5.2', r: '1.6', fill: u2 }));
+            break;
+        case 'brain':
+            // Neural Bloom: twin geometric thinking lobes with luminous spine
+            svg.append(svgEl(ns, 'path', {
+                d: 'M10.8 4.4C7.2 4.4 4.5 7 4.5 10.2c0 1.4.6 2.7 1.5 3.6-.6.8-.9 1.7-.9 2.7 0 2.3 1.9 4.1 4.4 4.1h1.3V4.4Z',
+                fill: u1,
+            }), svgEl(ns, 'path', {
+                d: 'M13.2 4.4c3.6 0 6.3 2.6 6.3 5.8 0 1.4-.6 2.7-1.5 3.6.6.8.9 1.7.9 2.7 0 2.3-1.9 4.1-4.4 4.1h-1.3V4.4Z',
+                fill: u2,
+                opacity: '0.88',
+            }), svgEl(ns, 'rect', {
+                x: '11.2',
+                y: '6.8',
+                width: '1.6',
+                height: '10.4',
+                rx: '0.8',
+                fill: '#ffffff',
+                opacity: '0.85',
+            }));
+            break;
+        case 'terminal':
+            // Local Core: solid squircle emblem with crisp dark `>_` prompt cutout
+            svg.append(svgEl(ns, 'rect', { x: '3', y: '4.2', width: '18', height: '15.6', rx: '4.2', fill: u1 }), svgEl(ns, 'path', {
+                d: 'M7.6 9.2 10.8 12l-3.2 2.8',
+                stroke: '#0b1215',
+                'stroke-width': '2.1',
+                'stroke-linecap': 'round',
+                'stroke-linejoin': 'round',
+            }), svgEl(ns, 'path', { d: 'M12.6 14.8h3.8', stroke: '#0b1215', 'stroke-width': '2.1', 'stroke-linecap': 'round' }));
+            break;
+        case 'grid':
+            // Pulse Matrix: 2x2 rounded tiles with circular accent corner
+            svg.append(svgEl(ns, 'rect', { x: '3.4', y: '3.4', width: '7.2', height: '7.2', rx: '2.4', fill: u1 }), svgEl(ns, 'rect', { x: '13.4', y: '3.4', width: '7.2', height: '7.2', rx: '3.6', fill: u2 }), svgEl(ns, 'rect', { x: '3.4', y: '13.4', width: '7.2', height: '7.2', rx: '2.4', fill: u2, opacity: '0.82' }), svgEl(ns, 'rect', { x: '13.4', y: '13.4', width: '7.2', height: '7.2', rx: '2.4', fill: u1, opacity: '0.92' }));
+            break;
+        case 'star':
+            // Nova Star: dual-layer 8-point sculpted nova with glowing center
+            svg.append(svgEl(ns, 'path', {
+                d: 'M12 2.2 14.5 9.5 21.8 12 14.5 14.5 12 21.8 9.5 14.5 2.2 12 9.5 9.5 12 2.2Z',
+                fill: u1,
+            }), svgEl(ns, 'path', {
+                d: 'M12 5.4 13.7 10.3 18.6 12 13.7 13.7 12 18.6 10.3 13.7 5.4 12 10.3 10.3 12 5.4Z',
+                transform: 'rotate(45 12 12)',
+                fill: u2,
+                opacity: '0.72',
+            }), svgEl(ns, 'circle', { cx: '12', cy: '12', r: '2.1', fill: '#ffffff', opacity: '0.92' }));
+            break;
+        case 'portal':
+            // Portal Arch: dual layered gateway arches framing a glowing orb
+            svg.append(svgEl(ns, 'path', {
+                d: 'M4.6 19.6V11.2a7.4 7.4 0 0 1 14.8 0v8.4',
+                stroke: u1,
+                'stroke-width': '2.4',
+                'stroke-linecap': 'round',
+            }), svgEl(ns, 'path', {
+                d: 'M8.3 19.6v-7.4a3.7 3.7 0 0 1 7.4 0v7.4',
+                stroke: u2,
+                'stroke-width': '2.2',
+                'stroke-linecap': 'round',
+            }), svgEl(ns, 'circle', { cx: '12', cy: '12.2', r: '2.1', fill: u1 }));
+            break;
+        case 'flux':
+            // Deep Flux: dual intertwined smooth waves with luminous center node
+            svg.append(svgEl(ns, 'path', {
+                d: 'M3.4 9.2C5.8 5.2 9.4 5.2 12 9.2s6.2 4 8.6 0',
+                stroke: u1,
+                'stroke-width': '2.6',
+                'stroke-linecap': 'round',
+            }), svgEl(ns, 'path', {
+                d: 'M3.4 14.8C5.8 10.8 9.4 10.8 12 14.8s6.2 4 8.6 0',
+                stroke: u2,
+                'stroke-width': '2.6',
+                'stroke-linecap': 'round',
+            }), svgEl(ns, 'circle', { cx: '12', cy: '12', r: '2.2', fill: '#ffffff', opacity: '0.88' }));
+            break;
+    }
+    return svg;
+}
+function createPickerGroupIconWrap(icon = 'layers', extraClass = '', color) {
+    const safeIcon = normalizePickerGroupIcon(icon);
+    const safeColor = normalizePickerGroupColor(color);
+    const wrap = element('i', extraClass ? `agy-group-row-icon ${extraClass}` : 'agy-group-row-icon');
+    wrap.dataset.groupIcon = safeIcon;
+    wrap.dataset.groupColor = safeColor;
+    wrap.setAttribute('aria-hidden', 'true');
+    wrap.append(createPickerGroupIconSvg(safeIcon, 14, safeColor));
     return wrap;
 }
 function mountCustomRowIcon(row) {
@@ -2898,6 +3549,9 @@ function createNativeSvg(pathData, size = 14) {
     svg.append(path);
     return svg;
 }
+function createSettingsIcon(size = 14) {
+    return createNativeSvg(exports.NATIVE_SETTINGS_PATH, size);
+}
 function hasNativeAntigravityTheme() {
     const rootStyle = window.getComputedStyle(document.documentElement);
     const bodyStyle = document.body ? window.getComputedStyle(document.body) : null;
@@ -2928,7 +3582,7 @@ function findNativeEffortRow(menu, requireUnselected = false) {
     if (unselectedGroupRow)
         return unselectedGroupRow;
     const popupRows = Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')).filter((node) => isOwnedByMenu(node, menu) &&
-        !node.closest('.agy-reasoning-control, .agy-reasoning-panel') &&
+        !node.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel') &&
         node.getAttribute('aria-haspopup') === 'menu' &&
         !/^(?:Main\s+Agent|Orchestrator)$/i.test(rowOriginalText(node).trim()) &&
         !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', rowOriginalText(node)));
@@ -2956,7 +3610,7 @@ function cloneNativeSvg(source) {
 function createChevronIcon(menu) {
     const nativeSubRow = findNativeEffortRow(menu) ||
         Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')).find((node) => isOwnedByMenu(node, menu) &&
-            !node.closest('.agy-reasoning-control, .agy-reasoning-panel') &&
+            !node.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel') &&
             (node.getAttribute('aria-haspopup') === 'menu' || (0, host_dom_labels_1.matchesHostLabel)('viewUsage', rowOriginalText(node))));
     const nativeSvgs = nativeSubRow ? Array.from(nativeSubRow.querySelectorAll('svg')) : [];
     const candidate = nativeSvgs[nativeSvgs.length - 1];
@@ -2964,11 +3618,13 @@ function createChevronIcon(menu) {
     return cloned || createNativeSvg(exports.NATIVE_CHEVRON_RIGHT_PATH, 14);
 }
 function createCheckIcon(menu) {
-    const testIdCheck = Array.from(menu.querySelectorAll('[data-testid="menu-item-check"]')).find((node) => isOwnedByMenu(node, menu) && !node.closest('.agy-reasoning-control, .agy-reasoning-panel'));
+    const testIdCheck = Array.from(menu.querySelectorAll('[data-testid="menu-item-check"]')).find((node) => isOwnedByMenu(node, menu) &&
+        !node.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel'));
     const clonedTestId = testIdCheck ? cloneNativeSvg(testIdCheck) : null;
     if (clonedTestId)
         return clonedTestId;
-    const accessoryCheck = Array.from(menu.querySelectorAll('[data-agy-effort-accessory] svg')).find((svg) => isOwnedByMenu(svg, menu) && !svg.closest('.agy-reasoning-control, .agy-reasoning-panel'));
+    const accessoryCheck = Array.from(menu.querySelectorAll('[data-agy-effort-accessory] svg')).find((svg) => isOwnedByMenu(svg, menu) &&
+        !svg.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel'));
     if (accessoryCheck) {
         const clonedAccessory = cloneNativeSvg(accessoryCheck);
         if (clonedAccessory)
@@ -2977,7 +3633,7 @@ function createCheckIcon(menu) {
     const nativeSelectedRow = Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')).find((node) => {
         if (!isOwnedByMenu(node, menu))
             return false;
-        if (node.closest('.agy-reasoning-control, .agy-reasoning-panel'))
+        if (node.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel'))
             return false;
         if (node.querySelector('.agy-reasoning-control'))
             return false;
@@ -3020,12 +3676,71 @@ function findFirstTextLeafBefore(root, stopAt) {
     }
     return null;
 }
+exports.NATIVE_EFFORT_WORD_RE = /^(?:Minimal|Low|Medium|High|Extra\s+High|Extra|XHigh|Max|Ultra|Off)$/i;
+exports.ROLE_SUBMENU_PREFIX_RE = /^(?:[Oo]rchestrator|[Ee]xecutor|[Mm]ain\s+[Aa]gent|[Ss]ubagent)(?:\b|[A-Z0-9])/;
+function canonicalPickerMemberKey(raw) {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('native:')) {
+        return `native:${trimmed.slice('native:'.length).replace(/\s+/g, ' ').trim().toLowerCase()}`;
+    }
+    return trimmed;
+}
+function ensureBodyPanelZIndex(menu, panel) {
+    let maxZ = 0;
+    for (let node = menu; node && node !== document.body; node = node.parentElement) {
+        const z = Number(window.getComputedStyle(node).zIndex);
+        if (Number.isFinite(z) && z > maxZ)
+            maxZ = z;
+    }
+    if (maxZ >= 6000)
+        panel.style.zIndex = String(maxZ + 1);
+}
+function positionAnchoredFlyoutPanel(anchorContainer, anchorRow, panel, fallbackWidth, fallbackHeight) {
+    const margin = 8;
+    const gap = 0;
+    const menuRect = anchorContainer.getBoundingClientRect();
+    const rowRect = anchorRow.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    const panelWidth = panel.offsetWidth > 0 ? panel.offsetWidth : panelRect.width > 0 ? panelRect.width : fallbackWidth;
+    const panelHeight = panel.offsetHeight > 0 ? panel.offsetHeight : panelRect.height > 0 ? panelRect.height : fallbackHeight;
+    const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 1024;
+    const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 768;
+    const rightX = menuRect.right + gap;
+    const leftX = menuRect.left - gap - panelWidth;
+    let side = 'right';
+    let left = rightX;
+    if (rightX + panelWidth <= viewportWidth - margin) {
+        side = 'right';
+        left = rightX;
+    }
+    else if (leftX >= margin) {
+        side = 'left';
+        left = leftX;
+    }
+    else {
+        side = viewportWidth - menuRect.right >= menuRect.left ? 'right' : 'left';
+        left = Math.max(margin, Math.min(viewportWidth - margin - panelWidth, side === 'right' ? rightX : leftX));
+    }
+    const maxHeight = Math.max(120, viewportHeight - margin * 2);
+    const effectiveHeight = Math.min(panelHeight, maxHeight);
+    const top = Math.max(margin, Math.min(viewportHeight - margin - effectiveHeight, rowRect.top - 5));
+    const nextLeft = `${Math.round(left)}px`;
+    const nextTop = `${Math.round(top)}px`;
+    const nextMaxHeight = `${Math.round(maxHeight)}px`;
+    if (panel.dataset.side !== side)
+        panel.dataset.side = side;
+    if (panel.style.left !== nextLeft)
+        panel.style.left = nextLeft;
+    if (panel.style.top !== nextTop)
+        panel.style.top = nextTop;
+    if (panel.style.maxHeight !== nextMaxHeight)
+        panel.style.maxHeight = nextMaxHeight;
+}
 function sampleNativeMutedEffortStyle(menu) {
     const nativeSubRow = findNativeEffortRow(menu);
     if (!nativeSubRow)
         return {};
-    const effortSpan = Array.from(nativeSubRow.querySelectorAll('span, div')).find((el) => !el.children.length &&
-        /^(Minimal|Low|Medium|High|Extra High|Extra|XHigh|Max|Ultra|Off)$/i.test(el.textContent?.trim() || ''));
+    const effortSpan = Array.from(nativeSubRow.querySelectorAll('span, div')).find((el) => !el.children.length && exports.NATIVE_EFFORT_WORD_RE.test(el.textContent?.trim() || ''));
     if (!effortSpan)
         return {};
     const computed = window.getComputedStyle(effortSpan);
@@ -3082,15 +3797,17 @@ function readTextExcluding(node, shouldSkip) {
 }
 function rowOriginalText(node) {
     return readTextExcluding(node, (el) => el.classList.contains('agy-custom-model-icon') ||
+        el.classList.contains('agy-group-row-icon') ||
         el.classList.contains('agy-trigger-effort') ||
         el.classList.contains('agy-reasoning-control') ||
-        el.classList.contains('agy-reasoning-panel'));
+        el.classList.contains('agy-reasoning-panel') ||
+        el.classList.contains('agy-picker-group-panel'));
 }
 function sampleNativeMenuTokens(menu, headerEl) {
     const tokens = {};
     const menuStyle = window.getComputedStyle(menu);
     const allRows = Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')).filter((node) => isOwnedByMenu(node, menu) &&
-        !node.closest('.agy-reasoning-control, .agy-reasoning-panel') &&
+        !node.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel') &&
         !node.querySelector('.agy-reasoning-control') &&
         !/^Main\s+Agent$/i.test(rowOriginalText(node).trim()) &&
         !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', rowOriginalText(node)));
@@ -3145,13 +3862,16 @@ function sampleNativeMenuTokens(menu, headerEl) {
     return tokens;
 }
 function createInfoIcon(menu) {
-    const allSvgs = Array.from(menu.querySelectorAll('svg')).filter((svg) => isOwnedByMenu(svg, menu) && !svg.closest('.agy-custom-model-icon, .agy-reasoning-control, .agy-reasoning-panel'));
-    const nativeBadgeInfo = allSvgs.find((svg) => {
-        if (svg.closest('[data-tooltip-id]'))
-            return true;
-        const parent = svg.parentElement;
-        return Boolean(parent && /\bNew\b/i.test(parent.textContent || ''));
-    });
+    const allSvgs = Array.from(menu.querySelectorAll('svg')).filter((svg) => isOwnedByMenu(svg, menu) &&
+        !svg.closest('.agy-custom-model-icon, .agy-group-row-icon, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, [data-testid="model-selector-header-refresh"], [data-testid="model-selector-view-usage"], [data-testid="model-selector-add-custom-model"], [data-testid="model-selector-edit-custom-model"], [data-testid="model-selector-icon"], [data-icon]'));
+    const nativeEffortInfo = allSvgs.find((svg) => Boolean(svg.closest('[data-testid="model-selector-effort-info"]')));
+    const nativeBadgeInfo = nativeEffortInfo ||
+        allSvgs.find((svg) => {
+            if (svg.closest('[data-tooltip-id]'))
+                return true;
+            const parent = svg.parentElement;
+            return Boolean(parent && /\bNew\b|(?:^|[\s(])Mới(?=$|[\s)])/i.test(parent.textContent || ''));
+        });
     const nativeCircleSvg = nativeBadgeInfo || allSvgs.find((svg) => Boolean(svg.querySelector('circle')));
     const cloned = nativeCircleSvg ? cloneNativeSvg(nativeCircleSvg) : null;
     if (cloned) {
@@ -3243,6 +3963,172 @@ function writePickerModelCache(models) {
     }
     catch {
         /* ignore sessionStorage quota/privacy errors */
+    }
+}
+function readPickerGroupsCache() {
+    try {
+        const raw = window.sessionStorage?.getItem(types_1.PICKER_GROUPS_CACHE_KEY);
+        if (!raw)
+            return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || parsed.schemaVersion !== 1 || !Array.isArray(parsed.groups))
+            return null;
+        const groups = [];
+        for (const item of parsed.groups) {
+            if (!item || typeof item !== 'object')
+                continue;
+            const rec = item;
+            if (typeof rec.id !== 'string' || !rec.id.trim() || typeof rec.name !== 'string' || !rec.name.trim())
+                continue;
+            const members = Array.isArray(rec.members)
+                ? rec.members.filter((m) => typeof m === 'string' && (m.startsWith('custom:') || m.startsWith('native:')))
+                : [];
+            const color = normalizePickerGroupColor(rec.color);
+            groups.push({
+                id: rec.id.trim(),
+                name: rec.name.trim(),
+                icon: normalizePickerGroupIcon(rec.icon),
+                ...(color !== 'auto' ? { color } : {}),
+                members,
+            });
+        }
+        return { schemaVersion: 1, groups };
+    }
+    catch {
+        return null;
+    }
+}
+function writePickerGroupsCache(config) {
+    try {
+        window.sessionStorage?.setItem(types_1.PICKER_GROUPS_CACHE_KEY, JSON.stringify(config));
+    }
+    catch {
+        /* ignore sessionStorage quota/privacy errors */
+    }
+}
+const FORBIDDEN_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MAX_LAST_USED_GROUPS = 64;
+function isValidLastUsedMemberKey(raw) {
+    return (raw.startsWith('custom:') || raw.startsWith('native:')) && raw.length > 7 && raw.length <= 240;
+}
+function readPickerGroupLastUsed() {
+    const result = Object.create(null);
+    try {
+        const raw = window.localStorage?.getItem(types_1.PICKER_GROUP_LAST_USED_KEY);
+        if (!raw)
+            return result;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+            return result;
+        const validEntries = [];
+        for (const [groupId, memberKey] of Object.entries(parsed)) {
+            if (typeof memberKey !== 'string')
+                continue;
+            const cleanGroup = groupId.trim();
+            const cleanKey = memberKey.trim();
+            if (!cleanGroup ||
+                cleanGroup.length > 80 ||
+                FORBIDDEN_RECORD_KEYS.has(cleanGroup) ||
+                !isValidLastUsedMemberKey(cleanKey)) {
+                continue;
+            }
+            validEntries.push([cleanGroup, cleanKey]);
+        }
+        const bounded = validEntries.length > MAX_LAST_USED_GROUPS
+            ? validEntries.slice(validEntries.length - MAX_LAST_USED_GROUPS)
+            : validEntries;
+        for (const [groupId, memberKey] of bounded) {
+            result[groupId] = memberKey;
+        }
+    }
+    catch {
+        /* ignore localStorage quota/privacy errors */
+    }
+    return result;
+}
+function recordPickerGroupLastUsed(groupId, canonicalMemberKey) {
+    const cleanGroup = groupId.trim();
+    const cleanKey = canonicalMemberKey.trim();
+    if (!cleanGroup ||
+        cleanGroup.length > 80 ||
+        FORBIDDEN_RECORD_KEYS.has(cleanGroup) ||
+        !isValidLastUsedMemberKey(cleanKey)) {
+        return;
+    }
+    const current = readPickerGroupLastUsed();
+    if (current[cleanGroup] === cleanKey)
+        return;
+    delete current[cleanGroup];
+    current[cleanGroup] = cleanKey;
+    const entries = Object.entries(current);
+    const sliced = entries.length > MAX_LAST_USED_GROUPS ? entries.slice(entries.length - MAX_LAST_USED_GROUPS) : entries;
+    const bounded = Object.create(null);
+    for (const [k, v] of sliced)
+        bounded[k] = v;
+    try {
+        window.localStorage?.setItem(types_1.PICKER_GROUP_LAST_USED_KEY, JSON.stringify(bounded));
+    }
+    catch {
+        /* ignore localStorage quota/privacy errors */
+    }
+}
+const HOST_ROLE_MENU_LABEL_RE = /^(?:Orchestrator|Executor|Main\s+Agent|Subagent)$/i;
+function isHostRoleMenuLabel(raw) {
+    const clean = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
+    return Boolean(clean && HOST_ROLE_MENU_LABEL_RE.test(clean));
+}
+function readKnownNativeModels() {
+    const merged = [...types_1.DEFAULT_KNOWN_NATIVE_MODELS];
+    const seen = new Set(merged.map((item) => item.toLowerCase()));
+    try {
+        const raw = window.localStorage?.getItem(types_1.KNOWN_NATIVE_MODELS_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+                for (const item of parsed) {
+                    if (typeof item !== 'string')
+                        continue;
+                    const clean = item.replace(/\s+/g, ' ').trim();
+                    if (!clean || clean.length > 120 || isHostRoleMenuLabel(clean) || (0, host_dom_labels_1.matchesHostLabel)('viewUsage', clean)) {
+                        continue;
+                    }
+                    const key = clean.toLowerCase();
+                    if (!seen.has(key)) {
+                        seen.add(key);
+                        merged.push(clean);
+                    }
+                }
+            }
+        }
+    }
+    catch {
+        /* ignore localStorage quota/privacy errors */
+    }
+    return merged;
+}
+function recordKnownNativeModels(labels) {
+    const existing = readKnownNativeModels();
+    const seen = new Set(existing.map((item) => item.toLowerCase()));
+    let changed = false;
+    for (const raw of labels) {
+        const clean = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
+        if (!clean || clean.length > 120 || isHostRoleMenuLabel(clean) || (0, host_dom_labels_1.matchesHostLabel)('viewUsage', clean)) {
+            continue;
+        }
+        const key = clean.toLowerCase();
+        if (!seen.has(key)) {
+            seen.add(key);
+            existing.push(clean);
+            changed = true;
+        }
+    }
+    if (!changed)
+        return;
+    try {
+        window.localStorage?.setItem(types_1.KNOWN_NATIVE_MODELS_KEY, JSON.stringify(existing.slice(0, 80)));
+    }
+    catch {
+        /* ignore localStorage quota/privacy errors */
     }
 }
 function syncPickerCache(state, models) {
@@ -3683,10 +4569,12 @@ function installStyles() {
     #agy-modal-overlay textarea,.agy-modal-overlay textarea{height:auto;padding:8px 12px;font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:var(--text-sm,12px);line-height:1.45;resize:vertical}
     #agy-modal-overlay input[type=checkbox],.agy-modal-overlay input[type=checkbox]{width:auto;height:auto;accent-color:var(--primary,var(--agy-primary-fb))}
     #agy-modal-overlay,.agy-modal-overlay{position:fixed;inset:0;z-index:999999;background:var(--scrim,rgb(0 0 0 / 0.66));backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:24px;color:var(--foreground,#ededed)}
+    #agy-modal-overlay.agy-modal-no-blur,.agy-modal-overlay.agy-modal-no-blur{backdrop-filter:none;background:var(--scrim,rgb(0 0 0 / 0.72))}
     .agy-modal-overlay.agy-modal-stacked{z-index:1000000}
     :where(#agy-modal-card,.agy-modal-overlay>.agy-modal-card){width:680px;max-width:100%;max-height:min(88vh,780px);display:flex;flex-direction:column;overflow:hidden;background-color:var(--card,#161618);border:1px solid var(--border,rgb(255 255 255 / 0.1));border-radius:var(--radius-xl,16px);padding:0;box-shadow:var(--shadow-lg,0 16px 40px rgb(0 0 0 / 0.45))}
     :where(#agy-modal-card,.agy-modal-overlay>.agy-modal-card)[data-size="sm"]{width:480px}
     :where(#agy-modal-card,.agy-modal-overlay>.agy-modal-card)[data-size="lg"]{width:760px}
+    :where(#agy-modal-card,.agy-modal-overlay>.agy-modal-card)[data-size="xl"]{width:min(980px,calc(100vw - 48px));height:min(86vh,780px);max-height:min(88vh,820px)}
     .agy-modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border,rgb(255 255 255 / 0.08));flex-shrink:0}
     .agy-modal-head-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
     .agy-modal-subtitle{margin:0;font-size:var(--text-sm,12px);line-height:1.35;color:var(--muted-foreground,var(--agy-muted-fb))}
@@ -3768,6 +4656,13 @@ function installStyles() {
     .agy-fleet{margin:0;border:1px solid var(--border,rgb(255 255 255 / 0.08));border-radius:var(--radius-xl,12px);padding:12px 16px;background:color-mix(in srgb,var(--card,#161618) 55%,transparent);min-width:0}.agy-fleet-table{width:100%;border-collapse:separate;border-spacing:0 8px;text-align:left;table-layout:fixed}.agy-fleet-table td{padding:0}.agy-fleet-card{background:transparent;border:none;border-top:1px solid var(--border,rgb(255 255 255 / 0.06));border-radius:0;padding:12px 0 0;min-width:0}.agy-fleet-card-header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.agy-fleet-card-header .agy-actions{margin:0}.agy-fleet-label{font-size:var(--text-base,14px);font-weight:var(--font-weight-medium,500);overflow-wrap:anywhere}.agy-fleet-pools{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:8px;margin-top:8px}.agy-fleet-pool{border:1px solid var(--border,rgb(255 255 255 / 0.06));border-radius:var(--radius-lg,8px);padding:12px;background:var(--muted,rgb(255 255 255 / 0.02));min-width:0}.agy-fleet-pool .agy-actions{margin-bottom:0}.agy-fleet-account-state{margin-top:4px}.agy-pool-badge{display:inline-block;padding:2px 8px;border-radius:4px;background:var(--secondary,rgb(255 255 255 / 0.075));color:var(--secondary-foreground,#bcbdc6);font-size:var(--text-xs,11px);font-weight:var(--font-weight-medium,500)}.agy-pool-preferred,.agy-plan-pro{color:var(--success,var(--agy-success-fb))}.agy-pool-disabled{color:var(--error,var(--agy-error-fb))}.agy-fleet-quotas{display:grid;gap:8px;margin:8px 0}.agy-quota-group{display:grid;gap:4px}.agy-quota-group-title{font-size:var(--text-xs,11px);font-weight:var(--font-weight-medium,500);color:var(--secondary-foreground,#bcbdc6)}.agy-quota-bucket{min-width:0}.agy-quota-heading{display:flex;justify-content:space-between;gap:8px;font-size:var(--text-sm,12px);flex-wrap:wrap;font-variant-numeric:tabular-nums}.agy-quota-bucket progress{display:block;width:100%;height:6px;margin:4px 0;accent-color:var(--success,var(--agy-success-fb))}.agy-quota-bucket[data-exhausted="true"] progress{accent-color:var(--error,var(--agy-error-fb))}.agy-quota-bucket[data-exhausted="true"] .agy-quota-value{color:var(--error,var(--agy-error-fb))}.agy-quota-reset{font-size:var(--text-xs,11px);color:var(--muted-foreground,var(--agy-muted-fb));font-variant-numeric:tabular-nums}.agy-fleet-fallback{display:flex;align-items:center;gap:8px;font-size:var(--text-sm,12px)}.agy-fleet-fallback input{width:auto!important;accent-color:var(--success,var(--agy-success-fb))}.agy-fleet-details[hidden]{display:none}
     #agy-fleet-target-pool{font:inherit;color:inherit;background:var(--muted,rgb(255 255 255 / 0.04));border:1px solid var(--border,rgb(255 255 255 / 0.08));border-radius:var(--radius-lg,8px);padding:4px 8px;max-width:240px}#agy-fleet-target-pool option{background:var(--card,#161618);color:var(--foreground,#ededed)}
     .agy-model-search-box{padding:4px 4px 8px}
+    .agy-picker-settings-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;margin:0;border:none;border-radius:var(--radius-md,6px);background:transparent;color:inherit;opacity:0.85;cursor:pointer;flex:none;outline:none;transition:background-color 140ms cubic-bezier(0.22,1,0.36,1),color 140ms cubic-bezier(0.22,1,0.36,1),opacity 140ms cubic-bezier(0.22,1,0.36,1)}
+    .agy-picker-settings-btn:hover,.agy-picker-settings-btn:focus-visible{background-color:var(--secondary,rgb(255 255 255 / 0.075));color:var(--foreground,#ededed);opacity:1}
+    .agy-picker-settings-btn:focus-visible{outline:2px solid var(--nux-focus-ring,var(--focus-ring-color,color-mix(in srgb,var(--primary,var(--agy-primary-fb)) 50%,transparent)));outline-offset:1px}
+    .agy-picker-settings-btn svg{width:14px;height:14px;display:block;pointer-events:none}
+    [data-agy-picker-header-actions="true"]{display:inline-flex;align-items:center;gap:2px}
+    [data-agy-picker-header="inline"]>[data-testid="model-selector-header-refresh"]{margin-left:auto}
+    [data-agy-picker-header="solo"]{display:flex;align-items:center;justify-content:space-between;gap:8px}
     .agy-model-search-input{box-sizing:border-box;width:100%;font-family:var(--font-sans,inherit);font-size:var(--text-compact,13px);line-height:var(--text-compact--line-height,1.428571);color:var(--foreground,inherit);background:var(--muted,rgb(255 255 255 / 0.04));border:1px solid var(--border,rgb(255 255 255 / 0.08));border-radius:var(--radius-lg,8px);padding:8px 12px;outline:none;box-shadow:none;transition:border-color 140ms cubic-bezier(0.22,1,0.36,1)}
     .agy-model-search-input::placeholder{color:var(--placeholder,var(--muted-foreground,var(--agy-muted-fb)))}
     .agy-model-search-input:focus{outline:none;border-color:var(--primary,var(--agy-primary-fb));box-shadow:0 0 0 1px var(--focus-ring-color,color-mix(in srgb,var(--primary,var(--agy-primary-fb)) 38%,transparent))}
@@ -3795,7 +4690,7 @@ function installStyles() {
     .agy-reasoning-trigger:hover,.agy-reasoning-trigger[aria-expanded="true"],.agy-reasoning-trigger[data-expanded="true"],.agy-reasoning-trigger:focus-visible{opacity:0.9}
     .agy-reasoning-trigger:focus-visible{outline:2px solid var(--nux-focus-ring,var(--focus-ring-color,color-mix(in srgb,var(--primary,var(--agy-primary-fb)) 50%,transparent)));outline-offset:2px}
     .agy-reasoning-trigger[aria-disabled="true"],.agy-reasoning-trigger[data-disabled="true"],.agy-reasoning-trigger:disabled,.agy-reasoning-option:disabled{opacity:.45;cursor:wait}
-    .agy-reasoning-panel{box-sizing:border-box;position:fixed;inset:auto;margin:0;z-index:6000;display:flex;flex-direction:column;gap:2px;min-width:160px;max-width:224px;padding:4px;border:1px solid var(--glass-border,var(--border,rgb(255 255 255 / 0.085)));border-radius:var(--radius-lg,10px);background-color:var(--glass,var(--card,#161618));color:var(--foreground,inherit);font-family:var(--font-sans,inherit);font-size:var(--text-compact,13px);line-height:var(--text-compact--line-height,1.428571);font-weight:var(--font-weight-normal,400);box-shadow:inset 0 1px 0 var(--glass-highlight,rgb(255 255 255 / 0.085)),var(--glass-shadow,0 4px 6px -1px rgb(0 0 0 / 0.25));outline:none;overflow:visible;opacity:1;transform:translateX(0) scaleX(1);transition:opacity 150ms cubic-bezier(0.22,1,0.36,1),transform 150ms cubic-bezier(0.22,1,0.36,1)}
+    .agy-reasoning-panel{box-sizing:border-box;position:fixed;inset:auto;margin:0;z-index:6000;display:flex;flex-direction:column;gap:1px;min-width:160px;max-width:224px;padding:4px;border:1px solid var(--glass-border,var(--border,rgb(255 255 255 / 0.085)));border-radius:var(--nux-radius-md,var(--radius-lg,10px));background-color:var(--glass,var(--card,#161618));color:var(--foreground,inherit);font-family:var(--font-sans,inherit);font-size:var(--text-compact,13px);line-height:var(--text-compact--line-height,1.428571);font-weight:var(--font-weight-normal,400);box-shadow:inset 0 1px 0 var(--glass-highlight,rgb(255 255 255 / 0.085)),var(--glass-shadow,0 4px 6px -1px rgb(0 0 0 / 0.25));outline:none;overflow:visible;opacity:1;transform:translateX(0) scaleX(1);transition:opacity 150ms cubic-bezier(0.22,1,0.36,1),transform 150ms cubic-bezier(0.22,1,0.36,1)}
     .agy-reasoning-panel[data-side="right"]{transform-origin:left top}
     .agy-reasoning-panel[data-side="left"]{transform-origin:right top}
     .agy-reasoning-panel[data-starting-style]{opacity:0;transform:translateY(-8px) scaleY(0.95)}
@@ -3805,22 +4700,23 @@ function installStyles() {
     .agy-reasoning-panel::before{content:"";position:absolute;top:0;bottom:0;width:12px}
     .agy-reasoning-panel[data-side="right"]::before{left:-12px}
     .agy-reasoning-panel[data-side="left"]::before{right:-12px}
-    .agy-reasoning-header{position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;padding:4px 8px;font-size:var(--text-sm,12px);font-weight:var(--font-weight-medium,500);line-height:var(--text-sm--line-height,1.333333);color:var(--muted-foreground,var(--agy-muted-fb));user-select:none}
-    .agy-reasoning-info{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;margin:0;border:none;border-radius:4px;background:transparent;flex-shrink:0;color:var(--muted-foreground,var(--agy-muted-fb));cursor:pointer;outline:none;transition:color 140ms cubic-bezier(0.22,1,0.36,1),background-color 140ms cubic-bezier(0.22,1,0.36,1)}
+    .agy-reasoning-header{position:relative;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-shrink:0;padding:4px 8px;font-size:var(--text-sm,12px);font-weight:var(--font-weight-medium,500);line-height:var(--text-sm--line-height,1.333333);color:var(--muted-foreground,var(--agy-muted-fb));user-select:none}
+    .agy-reasoning-info{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;padding:0;margin:0;border:none;border-radius:4px;background:transparent;flex-shrink:0;color:var(--muted-foreground,var(--agy-muted-fb));cursor:pointer;outline:none;transition:color 140ms cubic-bezier(0.22,1,0.36,1),background-color 140ms cubic-bezier(0.22,1,0.36,1)}
     .agy-reasoning-info:hover,.agy-reasoning-info:focus-visible,.agy-reasoning-info[aria-expanded="true"]{color:var(--foreground,#ededed);background-color:var(--secondary,rgb(255 255 255 / 0.075))}
     .agy-reasoning-info:focus-visible{outline:2px solid var(--nux-focus-ring,var(--focus-ring-color,color-mix(in srgb,var(--primary,var(--agy-primary-fb)) 50%,transparent)));outline-offset:1px}
     .agy-reasoning-tooltip{position:absolute;bottom:calc(100% + 8px);right:0;z-index:6010;width:max-content;max-width:min(224px,calc(100vw - 16px));padding:8px 12px;border:1px solid var(--glass-border,var(--border,rgb(255 255 255 / 0.085)));border-radius:var(--radius-lg,8px);background-color:var(--glass,var(--card,#161618));color:var(--secondary-foreground,#bcbdc6);font-family:var(--font-sans,inherit);font-size:var(--text-sm,12px);line-height:1.4;font-weight:var(--font-weight-normal,400);box-shadow:inset 0 1px 0 var(--glass-highlight,rgb(255 255 255 / 0.085)),var(--glass-shadow,0 4px 6px -1px rgb(0 0 0 / 0.25));white-space:normal;text-align:left;user-select:text;pointer-events:auto}
     .agy-reasoning-panel[data-side="right"] .agy-reasoning-tooltip{left:0;right:auto}
     .agy-reasoning-tooltip[data-placement="bottom"]{top:calc(100% + 4px);bottom:auto}
     .agy-reasoning-tooltip[hidden]{display:none!important}
-    .agy-reasoning-options{display:flex;flex-direction:column;gap:2px;overflow-y:auto;min-height:0}
-    .agy-reasoning-option{appearance:none;display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;box-sizing:border-box;font-family:inherit;font-size:var(--text-compact,13px);font-weight:var(--font-weight-normal,400);line-height:var(--text-compact--line-height,1.428571);color:var(--secondary-foreground,#bcbdc6);background:transparent;border:none;border-radius:var(--radius-md,6px);padding:4px 8px;cursor:pointer;text-align:left;white-space:nowrap;user-select:none;outline:none;transition:background-color 140ms cubic-bezier(0.22,1,0.36,1),color 140ms cubic-bezier(0.22,1,0.36,1)}
+    .agy-reasoning-options{display:flex;flex-direction:column;gap:1px;overflow-y:auto;min-height:0}
+    .agy-reasoning-option{appearance:none;display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;box-sizing:border-box;font-family:inherit;font-size:var(--text-compact,13px);font-weight:var(--font-weight-normal,400);line-height:var(--text-compact--line-height,1.428571);color:var(--secondary-foreground,#bcbdc6);background:transparent;border:none;border-radius:var(--radius-md,6px);padding:4px 8px;cursor:pointer;text-align:left;white-space:nowrap;user-select:none;outline:none;transition:background-color 140ms cubic-bezier(0.22,1,0.36,1),color 140ms cubic-bezier(0.22,1,0.36,1)}
     .agy-reasoning-option:hover,.agy-reasoning-option:focus-visible{background-color:var(--secondary,rgb(255 255 255 / 0.075));color:var(--foreground,#ededed)}
     .agy-reasoning-option:focus-visible{outline:2px solid var(--nux-focus-ring,var(--focus-ring-color,color-mix(in srgb,var(--primary,var(--agy-primary-fb)) 50%,transparent)));outline-offset:-2px}
     .agy-reasoning-option[aria-checked="true"]{color:var(--foreground,#ededed)}
     .agy-reasoning-check{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;margin-left:16px;flex-shrink:0;color:inherit;opacity:0}
     .agy-reasoning-check[data-selected="true"]{opacity:1}
     .agy-reasoning-error{flex-shrink:0;padding:4px 8px 2px;font-size:var(--text-sm,12px);color:var(--error,var(--agy-error-fb));overflow-wrap:anywhere}.agy-reasoning-error:empty{display:none}
+    [data-agy-native-effort-proxy="hidden"]{opacity:0!important;pointer-events:none!important;visibility:hidden!important}
     .agy-pill-swarm{color:var(--agy-brand-start,#34d399);font-weight:var(--font-weight-medium,500)}
     .agy-role-list{display:flex;flex-direction:column;gap:8px;max-height:320px;overflow-y:auto}
     .agy-role-counters{font-variant-numeric:tabular-nums}
@@ -3838,8 +4734,95 @@ function installStyles() {
     .agy-btn.agy-button-xs.agy-chip-remove{width:18px;height:18px;padding:0;border-radius:9999px}
     .agy-preview-cards{margin:4px 0 8px}
     .agy-preview-note{margin:0 0 8px}
+    .agy-group-row-icon{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;flex:none;pointer-events:none;vertical-align:middle;color:inherit;opacity:1}
+    .agy-group-row-icon svg{width:14px;height:14px;display:block}
+    .agy-picker-group-row{appearance:none;box-sizing:border-box;display:flex;align-items:center;gap:6px;width:100%;padding:4px 8px;margin:0;border:none;border-radius:var(--radius-md,6px);background:transparent;color:var(--secondary-foreground,#bcbdc6);font-family:var(--font-sans,inherit);font-size:var(--text-sm,12px);font-weight:var(--font-weight-normal,400);line-height:var(--text-sm--line-height,1.333333);text-align:left;cursor:pointer;user-select:none;outline:none;transition:background-color 140ms cubic-bezier(0.22,1,0.36,1),color 140ms cubic-bezier(0.22,1,0.36,1)}
+    .agy-picker-group-row:hover,.agy-picker-group-row:focus-visible,.agy-picker-group-row[data-open="true"]{background-color:var(--secondary,rgb(255 255 255 / 0.075));color:var(--foreground,#ededed)}
+    .agy-picker-group-row[data-selected="true"]{color:var(--foreground,#ededed)}
+    .agy-picker-group-row[data-selected="true"] .agy-group-row-name{font-weight:var(--font-weight-medium,500)}
+    .agy-picker-group-row[data-selected="true"] .agy-group-row-icon{opacity:1}
+    .agy-picker-group-row:focus-visible{outline:2px solid var(--nux-focus-ring,var(--focus-ring-color,color-mix(in srgb,var(--primary,var(--agy-primary-fb)) 50%,transparent)));outline-offset:-2px}
+    .agy-group-row-name{flex:0 0 auto;white-space:nowrap;text-align:left}
+    .agy-group-row-summary{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0.7;font-size:inherit;font-weight:var(--font-weight-normal,400)}
+    .agy-group-row-chevron{display:inline-flex;align-items:center;justify-content:center;flex:none;margin-left:auto;color:inherit;opacity:0.5}
+    .agy-picker-group-row:hover .agy-group-row-chevron,.agy-picker-group-row[data-open="true"] .agy-group-row-chevron{opacity:0.85}
+    .agy-picker-group-panel{box-sizing:border-box;position:fixed;inset:auto;margin:0;z-index:5990;display:flex;flex-direction:column;gap:1px;min-width:224px;max-width:340px;max-height:min(70vh,420px);padding:4px;border:1px solid var(--glass-border,var(--border,rgb(255 255 255 / 0.085)));border-radius:var(--nux-radius-md,var(--radius-lg,10px));background-color:var(--glass,var(--card,#161618));color:var(--foreground,inherit);font-family:var(--font-sans,inherit);font-size:var(--text-compact,13px);line-height:var(--text-compact--line-height,1.428571);font-weight:var(--font-weight-normal,400);box-shadow:inset 0 1px 0 var(--glass-highlight,rgb(255 255 255 / 0.085)),var(--glass-shadow,0 4px 6px -1px rgb(0 0 0 / 0.25));outline:none;overflow-y:auto;opacity:1;transform:translateX(0) scaleX(1);transition:opacity 150ms cubic-bezier(0.22,1,0.36,1),transform 150ms cubic-bezier(0.22,1,0.36,1)}
+    .agy-picker-group-panel[data-side="right"]{transform-origin:left top}
+    .agy-picker-group-panel[data-side="left"]{transform-origin:right top}
+    .agy-picker-group-panel[data-starting-style]{opacity:0;transform:translateY(-8px) scaleY(0.95)}
+    .agy-picker-group-panel[data-side="right"][data-starting-style]{transform:translateX(-8px) scaleX(0.95)}
+    .agy-picker-group-panel[data-side="left"][data-starting-style]{transform:translateX(8px) scaleX(0.95)}
+    .agy-picker-group-panel[data-instant]{transition:none!important}
+    .agy-picker-group-panel::before{content:"";position:absolute;top:0;bottom:0;width:12px}
+    .agy-picker-group-panel[data-side="right"]::before{left:-12px}
+    .agy-picker-group-panel[data-side="left"]::before{right:-12px}
+    .agy-picker-group-member{appearance:none;box-sizing:border-box;display:flex;align-items:center;gap:6px;width:100%;padding:4px 8px;margin:0;border:none;border-radius:var(--radius-md,6px);background:transparent;color:var(--secondary-foreground,#bcbdc6);font-family:inherit;font-size:var(--text-compact,13px);font-weight:var(--font-weight-normal,400);line-height:var(--text-compact--line-height,1.428571);text-align:left;cursor:pointer;white-space:nowrap;user-select:none;outline:none;transition:background-color 140ms cubic-bezier(0.22,1,0.36,1),color 140ms cubic-bezier(0.22,1,0.36,1)}
+    .agy-picker-group-member:hover,.agy-picker-group-member:focus-visible,.agy-picker-group-member[data-agy-effort-open="true"]{background-color:var(--secondary,rgb(255 255 255 / 0.075));color:var(--foreground,#ededed)}
+    .agy-picker-group-member[data-selected="true"]{color:var(--foreground,#ededed)}
+    .agy-picker-group-member[data-selected="true"] .agy-group-member-label{font-weight:var(--font-weight-medium,500)}
+    .agy-picker-group-member:focus-visible{outline:2px solid var(--nux-focus-ring,var(--focus-ring-color,color-mix(in srgb,var(--primary,var(--agy-primary-fb)) 50%,transparent)));outline-offset:-2px}
+    .agy-picker-group-member .agy-reasoning-value{font-size:inherit;line-height:inherit}
+    .agy-group-member-icon{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;flex:none}
+    .agy-group-member-icon svg,.agy-group-member-icon img{width:14px;height:14px;display:block}
+    .agy-group-member-label{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .agy-group-member-effort{flex:none;opacity:0.7;font-weight:var(--font-weight-normal,400)}
+    .agy-group-member-trailing{display:inline-flex;align-items:center;justify-content:center;gap:4px;margin-left:auto;flex:none}
+    .agy-group-member-check{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;color:inherit}
+    .agy-modal-body.agy-groups-modal-body{overflow:hidden;padding:16px 20px;display:flex;flex-direction:column}
+    .agy-groups-layout{display:grid;grid-template-columns:256px minmax(0,1fr);gap:16px;flex:1 1 auto;min-height:0;overflow:hidden}
+    .agy-groups-sidebar{display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0;border-right:1px solid var(--border,rgb(255 255 255 / 0.08));padding-right:14px}
+    .agy-groups-sidebar-actions{display:flex;flex-wrap:wrap;gap:6px;flex-shrink:0}
+    .agy-groups-list{display:flex;flex-direction:column;gap:4px;overflow-y:auto;flex:1 1 auto;min-height:0;contain:content}
+    .agy-groups-list-item{display:flex;align-items:center;gap:6px;padding:7px 8px;border:1px solid transparent;border-radius:var(--radius-md,8px);background:transparent;cursor:pointer;color:var(--secondary-foreground,#bcbdc6)}
+    .agy-groups-list-item:hover{background:color-mix(in srgb,var(--foreground,#ededed) 6%,transparent);color:var(--foreground,#ededed)}
+    .agy-groups-list-item[data-active="true"]{background:color-mix(in srgb,var(--primary,var(--agy-primary-fb)) 12%,transparent);border-color:color-mix(in srgb,var(--primary,var(--agy-primary-fb)) 34%,transparent);color:var(--foreground,#ededed)}
+    .agy-groups-list-select{appearance:none;flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px;padding:0;border:none;background:transparent;color:inherit;font:inherit;font-size:var(--text-compact,13px);text-align:left;cursor:pointer}
+    .agy-groups-list-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--font-weight-medium,500)}
+    .agy-groups-list-count{flex:none;padding:1px 6px;border-radius:9999px;background:var(--muted,rgb(255 255 255 / 0.06));font-size:var(--text-xs,11px);opacity:0.85;font-variant-numeric:tabular-nums}
+    .agy-groups-list-controls{display:inline-flex;align-items:center;gap:2px;flex:none}
+    .agy-groups-editor{display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0;overflow:hidden}
+    #agy-modal-overlay .agy-groups-editor .agy-field,.agy-modal-overlay .agy-groups-editor .agy-field{display:flex;flex-direction:column;gap:6px;margin-bottom:0;color:var(--secondary-foreground,#bcbdc6);font-size:var(--text-sm,12px);font-weight:var(--font-weight-medium,500)}
+    .agy-groups-top-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,260px);gap:12px;align-items:end;flex-shrink:0}
+    .agy-groups-mini-preview-wrap{display:flex;flex-direction:column;gap:4px;min-width:0}
+    .agy-groups-mini-preview-label{font-size:var(--text-xs,11px);color:var(--muted-foreground,var(--agy-muted-fb));font-weight:var(--font-weight-medium,500)}
+    .agy-groups-mini-preview{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1px solid var(--glass-border,var(--border,rgb(255 255 255 / 0.1)));border-radius:var(--radius-lg,8px);background:var(--glass,color-mix(in srgb,var(--card,#161618) 85%,var(--foreground,#ededed) 5%));color:var(--foreground,#ededed);font-size:var(--text-compact,13px);min-width:0;user-select:none}
+    .agy-groups-mini-preview-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--font-weight-medium,500)}
+    .agy-groups-mini-preview-sub{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0.65;font-size:var(--text-sm,12px)}
+    .agy-groups-mini-preview-chev{margin-left:auto;opacity:0.5;flex:none;font-size:14px;line-height:1}
+    .agy-groups-style-row{display:flex;flex-direction:column;gap:8px;flex-shrink:0}
+    .agy-icon-picker{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px}
+    .agy-icon-choice{appearance:none;display:inline-flex;align-items:center;justify-content:center;height:34px;padding:0;border:1px solid var(--border,rgb(255 255 255 / 0.08));border-radius:var(--radius-md,8px);background:var(--muted,rgb(255 255 255 / 0.03));color:var(--secondary-foreground,#bcbdc6);cursor:pointer}
+    .agy-icon-choice:hover{background:color-mix(in srgb,var(--foreground,#ededed) 8%,transparent);border-color:color-mix(in srgb,var(--foreground,#ededed) 20%,transparent)}
+    .agy-icon-choice[aria-checked="true"]{background:color-mix(in srgb,var(--primary,var(--agy-primary-fb)) 16%,transparent);border-color:color-mix(in srgb,var(--primary,var(--agy-primary-fb)) 58%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--primary,var(--agy-primary-fb)) 35%,transparent)}
+    .agy-color-picker{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .agy-color-choice{appearance:none;display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px 0 7px;border:1px solid var(--border,rgb(255 255 255 / 0.08));border-radius:9999px;background:var(--muted,rgb(255 255 255 / 0.03));color:var(--secondary-foreground,#bcbdc6);font-family:var(--font-sans,inherit);font-size:var(--text-xs,11px);cursor:pointer;white-space:nowrap}
+    .agy-color-choice:hover{background:color-mix(in srgb,var(--foreground,#ededed) 7%,transparent);color:var(--foreground,#ededed)}
+    .agy-color-choice[aria-checked="true"]{background:color-mix(in srgb,var(--primary,var(--agy-primary-fb)) 14%,transparent);border-color:color-mix(in srgb,var(--primary,var(--agy-primary-fb)) 52%,transparent);color:var(--foreground,#ededed);font-weight:var(--font-weight-medium,500)}
+    .agy-color-swatch{width:12px;height:12px;border-radius:9999px;flex:none;box-shadow:inset 0 0 0 1px rgb(255 255 255 / 0.18)}
+    .agy-groups-members-section{display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-height:0}
+    .agy-groups-members-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;flex-shrink:0}
+    .agy-groups-bulk-actions{display:inline-flex;align-items:center;gap:6px}
+    .agy-groups-filter-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex-shrink:0}
+    .agy-groups-filter-row input{flex:1 1 180px}
+    .agy-groups-filter-pills{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}
+    .agy-groups-members-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-content:start;flex:1 1 auto;min-height:180px;overflow-y:auto;padding:8px;border:1px solid var(--border,rgb(255 255 255 / 0.08));border-radius:var(--radius-lg,8px);background:color-mix(in srgb,var(--card,#161618) 65%,transparent);contain:content}
+    .agy-groups-member-row{display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--border,rgb(255 255 255 / 0.06));border-radius:var(--radius-md,6px);background:var(--muted,rgb(255 255 255 / 0.02));cursor:pointer;color:var(--foreground,#ededed);font-size:var(--text-sm,12px);min-width:0}
+    .agy-groups-member-row:hover{background:color-mix(in srgb,var(--foreground,#ededed) 6%,transparent);border-color:color-mix(in srgb,var(--foreground,#ededed) 14%,transparent)}
+    .agy-groups-member-row[data-checked="true"]{background:color-mix(in srgb,var(--primary,var(--agy-primary-fb)) 10%,transparent);border-color:color-mix(in srgb,var(--primary,var(--agy-primary-fb)) 36%,transparent)}
+    .agy-groups-member-dot{width:7px;height:7px;border-radius:9999px;flex:none;background:linear-gradient(135deg,var(--agy-brand-start,#34D399),var(--agy-brand-end,#22D3EE))}
+    .agy-groups-member-dot[data-kind="builtin"]{background:linear-gradient(135deg,#60A5FA,#F472B6)}
+    .agy-groups-member-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}
+    .agy-groups-member-top{display:flex;align-items:center;gap:6px;min-width:0}
+    .agy-groups-member-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--font-weight-medium,500)}
+    .agy-groups-member-meta{font-size:var(--text-xs,11px);color:var(--muted-foreground,var(--agy-muted-fb));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .agy-groups-member-meta[data-other="true"]{color:var(--agy-warn-fb,#e5a93c)}
+    .agy-groups-add-native{display:flex;align-items:center;gap:8px;flex-shrink:0}
+    .agy-groups-add-native input{flex:1 1 auto}
+    .agy-picker-group-field-head{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}
+    @media(max-width:860px){.agy-icon-picker{grid-template-columns:repeat(6,minmax(0,1fr))}.agy-groups-top-row{grid-template-columns:1fr}.agy-groups-members-list{grid-template-columns:1fr}}
+    @media(max-width:680px){.agy-modal-body.agy-groups-modal-body{overflow-y:auto}.agy-groups-layout{grid-template-columns:1fr;overflow:visible}.agy-groups-sidebar{border-right:none;border-bottom:1px solid var(--border,rgb(255 255 255 / 0.08));padding-right:0;padding-bottom:12px}.agy-groups-list{max-height:180px}.agy-icon-picker{grid-template-columns:repeat(4,minmax(0,1fr))}}
     @media(max-width:680px){.agy-controls-card{grid-template-columns:1fr}.agy-control-row{border-left:none;border-top:1px solid var(--border,rgb(255 255 255 / 0.06))}.agy-controls-card>.agy-control-row:first-child{border-top:none}.agy-grid,.agy-grid-3{grid-template-columns:1fr}.agy-effort-checks,.agy-stat-grid,.agy-preview-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.agy-modal-head,.agy-modal-body,.agy-modal-foot{padding-left:16px;padding-right:16px}.agy-row .agy-actions,.agy-role-row .agy-role-actions{width:100%}.agy-swarm-radiogroup{gap:6px}.agy-choice-specs{display:none}}
-    @media(prefers-reduced-motion:reduce){#agy-custom-models-section *,#agy-apply-notice,#agy-modal-overlay *,.agy-modal-overlay *,#agy-update-toast,#agy-update-toast *,.agy-reasoning-panel,.agy-reasoning-panel *,.agy-reasoning-trigger,.agy-model-search-input,.agy-chip,.agy-chip-remove,.agy-swarm-radio,.agy-role-row{transition:none!important;animation:none!important}}
+    @media(prefers-reduced-motion:reduce){#agy-custom-models-section *,#agy-apply-notice,#agy-modal-overlay *,.agy-modal-overlay *,#agy-update-toast,#agy-update-toast *,.agy-reasoning-panel,.agy-reasoning-panel *,.agy-reasoning-trigger,.agy-picker-group-panel,.agy-picker-group-panel *,.agy-picker-group-row,.agy-picker-settings-btn,.agy-model-search-input,.agy-chip,.agy-chip-remove,.agy-swarm-radio,.agy-role-row{transition:none!important;animation:none!important}}
   `;
     document.head.append(style);
 }
@@ -4008,7 +4991,12 @@ function openModal(state, title, options) {
         document.getElementById('agy-modal-overlay')?.remove();
     }
     const stackId = ++modalStackSeq;
-    const overlay = element('div', stacked ? 'agy-modal-overlay agy-modal-stacked' : 'agy-modal-overlay');
+    const overlayClasses = ['agy-modal-overlay'];
+    if (stacked)
+        overlayClasses.push('agy-modal-stacked');
+    if (options?.noBlur)
+        overlayClasses.push('agy-modal-no-blur');
+    const overlay = element('div', overlayClasses.join(' '));
     if (!stacked)
         overlay.id = 'agy-modal-overlay';
     (0, i18n_1.protectUiRoot)(overlay);
@@ -4109,7 +5097,7 @@ function openConfirmModal(state, options) {
     confirmBtn.focus();
     return { close };
 }
-const nonSettingsContent = '#agy-custom-models-section,#agy-modal-overlay,.agy-modal-overlay,#agy-update-toast,#agy-ui-tooltip,.agy-reasoning-panel,' +
+const nonSettingsContent = '#agy-custom-models-section,#agy-modal-overlay,.agy-modal-overlay,#agy-update-toast,#agy-ui-tooltip,.agy-reasoning-panel,.agy-picker-group-panel,' +
     'button,nav,[role="tablist"],article,[role="article"],pre,code,' +
     '[data-testid="conversation-view"],[data-testid="autoscroll-viewport"],[role="log"]';
 function isSettingsContent(node) {
@@ -6337,6 +7325,970 @@ function createGoogleFleetPanel(state) {
     };
 }
   },
+  './picker-groups-modal': function (exports, module) {
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.refreshPickerGroupsFromServer = refreshPickerGroupsFromServer;
+exports.syncModelGroupAssignment = syncModelGroupAssignment;
+exports.openPickerGroupsModal = openPickerGroupsModal;
+/**
+ * Spacious XL, zero-lag Antigravity-native Model Groups Management Modal & Add/Edit assignment sync.
+ * Uses warm-cache frame-0 paint, no-blur scrim, memoized catalog, 2-column member cards,
+ * 12 bespoke multi-color icons + 6 gradient color palettes, and O(1) incremental DOM updates.
+ */
+const types_1 = __load("./types");
+const theme_and_dom_1 = __load("./theme-and-dom");
+const i18n_1 = __load("./i18n");
+const host_dom_labels_1 = __load("./host-dom-labels");
+const MAX_PICKER_GROUPS = 40;
+const MAX_GROUP_NAME_LENGTH = 60;
+const ICON_LABEL_KEYS = {
+    layers: 'groups.icon.layers',
+    folder: 'groups.icon.folder',
+    hub: 'groups.icon.hub',
+    orbit: 'groups.icon.orbit',
+    code: 'groups.icon.code',
+    bolt: 'groups.icon.bolt',
+    brain: 'groups.icon.brain',
+    terminal: 'groups.icon.terminal',
+    grid: 'groups.icon.grid',
+    star: 'groups.icon.star',
+    portal: 'groups.icon.portal',
+    flux: 'groups.icon.flux',
+};
+const COLOR_LABEL_KEYS = {
+    auto: 'groups.color.auto',
+    violet: 'groups.color.violet',
+    sunset: 'groups.color.sunset',
+    ocean: 'groups.color.ocean',
+    rose: 'groups.color.rose',
+    gold: 'groups.color.gold',
+    jade: 'groups.color.jade',
+};
+const PROVIDER_DEFAULT_ICONS = {
+    openai: 'bolt',
+    'openai-responses': 'bolt',
+    'openai-codex': 'code',
+    anthropic: 'brain',
+    google: 'layers',
+    'google-cloudcode': 'layers',
+    deepseek: 'flux',
+    ollama: 'terminal',
+    lmstudio: 'terminal',
+    llamacpp: 'terminal',
+    vllm: 'terminal',
+    openrouter: 'portal',
+};
+function generateGroupId(seed, existingIds) {
+    const baseSlug = seed
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 48);
+    const root = baseSlug && /^[a-z0-9]/.test(baseSlug) ? baseSlug : 'group';
+    let candidate = root;
+    let seq = 2;
+    while (existingIds.has(candidate.toLowerCase())) {
+        const suffix = `-${seq++}`;
+        candidate = `${root.slice(0, 64 - suffix.length)}${suffix}`;
+    }
+    return candidate;
+}
+function cloneGroupsConfig(config) {
+    return {
+        schemaVersion: 1,
+        groups: config.groups.map((g) => {
+            const color = (0, theme_and_dom_1.normalizePickerGroupColor)(g.color);
+            return {
+                id: g.id,
+                name: g.name,
+                icon: (0, theme_and_dom_1.normalizePickerGroupIcon)(g.icon),
+                ...(color !== 'auto' ? { color } : {}),
+                members: [...g.members],
+            };
+        }),
+    };
+}
+function findGroupOwningMember(groups, memberKey) {
+    const canonical = (0, theme_and_dom_1.canonicalPickerMemberKey)(memberKey);
+    return groups.find((g) => g.members.some((m) => (0, theme_and_dom_1.canonicalPickerMemberKey)(m) === canonical));
+}
+function assignMemberExclusively(groups, targetGroupId, memberKey) {
+    const canonical = (0, theme_and_dom_1.canonicalPickerMemberKey)(memberKey);
+    for (const group of groups) {
+        const existingIdx = group.members.findIndex((m) => (0, theme_and_dom_1.canonicalPickerMemberKey)(m) === canonical);
+        if (group.id === targetGroupId) {
+            if (existingIdx < 0)
+                group.members.push(memberKey);
+        }
+        else if (existingIdx >= 0) {
+            group.members.splice(existingIdx, 1);
+        }
+    }
+}
+function removeMemberFromGroup(group, memberKey) {
+    const canonical = (0, theme_and_dom_1.canonicalPickerMemberKey)(memberKey);
+    for (let i = group.members.length - 1; i >= 0; i--) {
+        if ((0, theme_and_dom_1.canonicalPickerMemberKey)(group.members[i]) === canonical) {
+            group.members.splice(i, 1);
+        }
+    }
+}
+function validateDraftConfig(groups) {
+    if (groups.length > MAX_PICKER_GROUPS) {
+        throw new i18n_1.UiError((0, i18n_1.message)('groups.saveError'));
+    }
+    const seenNames = new Set();
+    const seenIds = new Set();
+    const seenMembers = new Set();
+    const normalized = [];
+    for (const group of groups) {
+        const cleanName = group.name.replace(/\s+/g, ' ').trim().slice(0, MAX_GROUP_NAME_LENGTH);
+        if (!cleanName) {
+            throw new i18n_1.UiError((0, i18n_1.message)('groups.nameRequired'));
+        }
+        const nameKey = cleanName.toLowerCase();
+        if (seenNames.has(nameKey)) {
+            throw new i18n_1.UiError((0, i18n_1.message)('groups.duplicateName', { name: cleanName }));
+        }
+        seenNames.add(nameKey);
+        let id = group.id.trim();
+        if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(id) || seenIds.has(id.toLowerCase())) {
+            id = generateGroupId(cleanName, seenIds);
+        }
+        seenIds.add(id.toLowerCase());
+        const uniqueMembers = [];
+        for (const rawKey of group.members) {
+            const key = rawKey.trim();
+            if (!key || (!key.startsWith('custom:') && !key.startsWith('native:')))
+                continue;
+            const canonical = (0, theme_and_dom_1.canonicalPickerMemberKey)(key);
+            if (seenMembers.has(canonical))
+                continue;
+            seenMembers.add(canonical);
+            uniqueMembers.push(key);
+        }
+        const color = (0, theme_and_dom_1.normalizePickerGroupColor)(group.color);
+        normalized.push({
+            id,
+            name: cleanName,
+            icon: (0, theme_and_dom_1.normalizePickerGroupIcon)(group.icon),
+            ...(color !== 'auto' ? { color } : {}),
+            members: uniqueMembers,
+        });
+    }
+    return { schemaVersion: 1, groups: normalized };
+}
+async function refreshPickerGroupsFromServer(state) {
+    try {
+        const payload = await types_1.storageAPI.getPickerGroups();
+        if (!payload || payload.success === false || !payload.config || !Array.isArray(payload.config.groups))
+            return;
+        state.pickerGroupsConfig = {
+            success: true,
+            config: payload.config,
+            configSource: payload.configSource || 'default',
+            revision: payload.revision,
+        };
+        (0, theme_and_dom_1.writePickerGroupsCache)(payload.config);
+        state.onSyncPickerGroups(payload.config);
+    }
+    catch {
+        /* ignore non-critical refresh failures */
+    }
+}
+async function syncModelGroupAssignment(state, modelName, targetGroupId) {
+    const cleanModelName = modelName.trim();
+    if (!cleanModelName)
+        return;
+    const canonicalName = cleanModelName.startsWith('models/') ? cleanModelName : `models/${cleanModelName}`;
+    const memberKey = `custom:${canonicalName}`;
+    const currentPayload = (0, types_1.requireSuccess)(await types_1.storageAPI.getPickerGroups(), (0, i18n_1.message)('groups.loadError'));
+    const baseConfig = currentPayload && currentPayload.config && Array.isArray(currentPayload.config.groups)
+        ? cloneGroupsConfig(currentPayload.config)
+        : { schemaVersion: 1, groups: [] };
+    const currentOwner = findGroupOwningMember(baseConfig.groups, memberKey);
+    const desiredId = targetGroupId.trim();
+    if ((currentOwner?.id || '') === desiredId)
+        return;
+    if (desiredId && !baseConfig.groups.some((g) => g.id === desiredId))
+        return;
+    if (desiredId) {
+        assignMemberExclusively(baseConfig.groups, desiredId, memberKey);
+    }
+    else if (currentOwner) {
+        removeMemberFromGroup(currentOwner, memberKey);
+    }
+    const expectedRevision = currentPayload.configSource === 'corrupt-fallback' ? undefined : currentPayload.revision;
+    const saved = (0, types_1.requireSuccess)(await types_1.storageAPI.savePickerGroups(baseConfig, expectedRevision), (0, i18n_1.message)('groups.saveError'));
+    const nextPayload = {
+        success: true,
+        config: saved.config,
+        configSource: saved.configSource || 'file',
+        revision: saved.revision,
+    };
+    state.pickerGroupsConfig = nextPayload;
+    (0, theme_and_dom_1.writePickerGroupsCache)(saved.config);
+    state.onSyncPickerGroups(saved.config);
+}
+async function openPickerGroupsModal(state, options) {
+    const { body, status, footer, close } = (0, theme_and_dom_1.openModal)(state, (0, i18n_1.message)('groups.modalTitle'), {
+        subtitle: (0, i18n_1.message)('groups.modalSubtitle'),
+        size: 'xl',
+        noBlur: true,
+        stacked: options?.stacked,
+    });
+    body.classList.add('agy-groups-modal-body');
+    const layout = (0, theme_and_dom_1.element)('div', 'agy-groups-layout');
+    const sidebar = (0, theme_and_dom_1.element)('div', 'agy-groups-sidebar');
+    const sidebarActions = (0, theme_and_dom_1.element)('div', 'agy-groups-sidebar-actions');
+    const groupsList = (0, theme_and_dom_1.element)('div', 'agy-groups-list');
+    const editorPane = (0, theme_and_dom_1.element)('div', 'agy-groups-editor');
+    sidebar.append(sidebarActions, groupsList);
+    layout.append(sidebar, editorPane);
+    body.append(layout);
+    const warmGroups = state.pickerGroupsConfig?.config || (0, theme_and_dom_1.readPickerGroupsCache)();
+    let loadedRevision;
+    let draft = warmGroups ? cloneGroupsConfig(warmGroups) : { schemaVersion: 1, groups: [] };
+    let activeGroupId = draft.groups[0]?.id ?? null;
+    let memberSearch = '';
+    let memberKindFilter = 'all';
+    let modelsCatalog = state.modelList.length
+        ? [...state.modelList]
+        : [...state.customModelsCache.models];
+    let memoizedCatalog = [];
+    let loading = true;
+    let loadSucceeded = false;
+    const sidebarRefs = new Map();
+    let visibleMemberRefs = [];
+    const rebuildMemberCatalog = () => {
+        const items = [];
+        const seenKeys = new Set();
+        const isSyntheticCustomDisambig = (label) => {
+            for (const entry of modelsCatalog) {
+                if (!entry?.name)
+                    continue;
+                const base = String(entry.displayName || entry.name).trim();
+                const shortName = String(entry.name).replace(/^models\//, '');
+                if (!base || !shortName)
+                    continue;
+                if (label === `${base} (${shortName})`)
+                    return true;
+                const prefix = `${base} (${shortName} #`;
+                if (label.startsWith(prefix) && label.endsWith(')') && /^[1-9]\d*$/.test(label.slice(prefix.length, -1))) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const nativeNames = new Map();
+        const addNativeName = (raw) => {
+            const clean = raw.replace(/\s+/g, ' ').trim();
+            if (!clean || (0, theme_and_dom_1.isHostRoleMenuLabel)(clean) || (0, host_dom_labels_1.matchesHostLabel)('viewUsage', clean))
+                return;
+            const lower = clean.toLowerCase();
+            if (!nativeNames.has(lower))
+                nativeNames.set(lower, clean);
+        };
+        for (const label of (0, theme_and_dom_1.readKnownNativeModels)())
+            addNativeName(label);
+        for (const label of state.knownNativeEffortGroupLabels)
+            addNativeName(label);
+        for (const label of state.knownNativeLabels) {
+            if (!isSyntheticCustomDisambig(label))
+                addNativeName(label);
+        }
+        for (const group of draft.groups) {
+            for (const key of group.members) {
+                if (key.startsWith('native:'))
+                    addNativeName(key.slice('native:'.length));
+            }
+        }
+        for (const label of nativeNames.values()) {
+            const key = `native:${label}`;
+            const canonicalKey = (0, theme_and_dom_1.canonicalPickerMemberKey)(key);
+            if (seenKeys.has(canonicalKey))
+                continue;
+            seenKeys.add(canonicalKey);
+            items.push({
+                key,
+                canonicalKey,
+                kind: 'builtin',
+                displayName: label,
+                meta: '',
+                searchText: `${label} ${key}`.toLowerCase(),
+            });
+        }
+        for (const entry of modelsCatalog) {
+            if (!entry?.name)
+                continue;
+            const key = `custom:${entry.name}`;
+            const canonicalKey = (0, theme_and_dom_1.canonicalPickerMemberKey)(key);
+            if (seenKeys.has(canonicalKey))
+                continue;
+            seenKeys.add(canonicalKey);
+            const providerLabel = types_1.PROVIDER_DISPLAY_LABELS[entry.provider] || entry.provider;
+            const displayName = (entry.displayName || entry.name).trim();
+            const meta = entry.enabled === false
+                ? (0, i18n_1.message)('common.joinDot', { first: providerLabel, second: (0, i18n_1.message)('common.disabled') })
+                : providerLabel;
+            items.push({
+                key,
+                canonicalKey,
+                kind: 'custom',
+                displayName,
+                meta,
+                searchText: `${displayName} ${(0, i18n_1.formatUiMessage)(meta)} ${key}`.toLowerCase(),
+            });
+        }
+        for (const group of draft.groups) {
+            for (const key of group.members) {
+                if (!key.startsWith('custom:'))
+                    continue;
+                const canonicalKey = (0, theme_and_dom_1.canonicalPickerMemberKey)(key);
+                if (seenKeys.has(canonicalKey))
+                    continue;
+                seenKeys.add(canonicalKey);
+                const rawName = key.slice('custom:'.length);
+                const displayName = rawName.replace(/^models\//, '');
+                items.push({
+                    key,
+                    canonicalKey,
+                    kind: 'custom',
+                    displayName,
+                    meta: rawName,
+                    searchText: `${displayName} ${rawName} ${key}`.toLowerCase(),
+                });
+            }
+        }
+        memoizedCatalog = items;
+    };
+    const groupDisplayText = (group, fallbackIdx) => {
+        const trimmed = group.name.trim();
+        if (trimmed)
+            return trimmed;
+        const idx = fallbackIdx !== undefined ? fallbackIdx : draft.groups.indexOf(group);
+        return (0, i18n_1.message)('groups.defaultName', { index: Math.max(1, idx + 1) });
+    };
+    // O(1) sidebar update helpers — zero full sidebar teardown on keystrokes, icon/color picks, or checkbox clicks
+    const updateSidebarCounts = () => {
+        for (const group of draft.groups) {
+            const ref = sidebarRefs.get(group.id);
+            if (ref) {
+                const nextCount = String(group.members.length);
+                if (ref.countNode.textContent !== nextCount)
+                    ref.countNode.textContent = nextCount;
+            }
+        }
+    };
+    const updateSidebarActiveName = (group) => {
+        const ref = sidebarRefs.get(group.id);
+        if (!ref)
+            return;
+        (0, i18n_1.setUiElementText)(ref.nameNode, groupDisplayText(group));
+    };
+    const updateSidebarActiveIcon = (group) => {
+        const ref = sidebarRefs.get(group.id);
+        if (!ref)
+            return;
+        const nextIcon = (0, theme_and_dom_1.createPickerGroupIconWrap)(group.icon, '', group.color);
+        ref.iconSlot.replaceWith(nextIcon);
+        ref.iconSlot = nextIcon;
+    };
+    const renderSidebar = () => {
+        groupsList.replaceChildren();
+        sidebarRefs.clear();
+        if (!draft.groups.length) {
+            groupsList.append((0, theme_and_dom_1.element)('p', 'agy-muted', (0, i18n_1.message)('groups.emptyList')));
+            return;
+        }
+        const locked = loading || !loadSucceeded;
+        draft.groups.forEach((group, index) => {
+            const item = (0, theme_and_dom_1.element)('div', 'agy-groups-list-item');
+            item.dataset.groupId = group.id;
+            if (group.id === activeGroupId)
+                item.dataset.active = 'true';
+            const selectBtn = (0, theme_and_dom_1.element)('button', 'agy-groups-list-select no-focus-ring');
+            selectBtn.type = 'button';
+            const iconWrap = (0, theme_and_dom_1.createPickerGroupIconWrap)(group.icon, '', group.color);
+            const nameSpan = (0, theme_and_dom_1.element)('span', 'agy-groups-list-name', groupDisplayText(group, index));
+            const countSpan = (0, theme_and_dom_1.element)('span', 'agy-groups-list-count', String(group.members.length));
+            selectBtn.append(iconWrap, nameSpan, countSpan);
+            selectBtn.addEventListener('click', () => {
+                if (activeGroupId === group.id)
+                    return;
+                activeGroupId = group.id;
+                for (const [id, ref] of sidebarRefs) {
+                    if (id === activeGroupId)
+                        ref.root.dataset.active = 'true';
+                    else
+                        delete ref.root.dataset.active;
+                }
+                renderEditor();
+            });
+            const controls = (0, theme_and_dom_1.element)('div', 'agy-groups-list-controls');
+            const upBtn = (0, theme_and_dom_1.element)('button', 'agy-btn agy-button agy-button-xs agy-btn-ghost no-focus-ring', '↑');
+            upBtn.type = 'button';
+            upBtn.dataset.action = 'move-up';
+            (0, i18n_1.bindUiAttribute)(upBtn, 'aria-label', (0, i18n_1.message)('groups.moveUp'));
+            upBtn.disabled = locked || index === 0;
+            upBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (loading || !loadSucceeded || index <= 0)
+                    return;
+                const [moved] = draft.groups.splice(index, 1);
+                draft.groups.splice(index - 1, 0, moved);
+                renderSidebar();
+            });
+            const downBtn = (0, theme_and_dom_1.element)('button', 'agy-btn agy-button agy-button-xs agy-btn-ghost no-focus-ring', '↓');
+            downBtn.type = 'button';
+            downBtn.dataset.action = 'move-down';
+            (0, i18n_1.bindUiAttribute)(downBtn, 'aria-label', (0, i18n_1.message)('groups.moveDown'));
+            downBtn.disabled = locked || index === draft.groups.length - 1;
+            downBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (loading || !loadSucceeded || index >= draft.groups.length - 1)
+                    return;
+                const [moved] = draft.groups.splice(index, 1);
+                draft.groups.splice(index + 1, 0, moved);
+                renderSidebar();
+            });
+            const delBtn = (0, theme_and_dom_1.element)('button', 'agy-btn agy-button agy-button-xs agy-btn-ghost no-focus-ring', '×');
+            delBtn.type = 'button';
+            delBtn.dataset.action = 'delete';
+            (0, i18n_1.bindUiAttribute)(delBtn, 'aria-label', (0, i18n_1.message)('groups.deleteGroup'));
+            delBtn.disabled = locked;
+            delBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (loading || !loadSucceeded)
+                    return;
+                draft.groups.splice(index, 1);
+                if (activeGroupId === group.id) {
+                    activeGroupId = draft.groups[Math.min(index, draft.groups.length - 1)]?.id ?? null;
+                }
+                renderAll();
+            });
+            controls.append(upBtn, downBtn, delBtn);
+            item.append(selectBtn, controls);
+            groupsList.append(item);
+            sidebarRefs.set(group.id, { root: item, iconSlot: iconWrap, nameNode: nameSpan, countNode: countSpan });
+        });
+    };
+    const syncMemberRowVisual = (ref, activeGroup) => {
+        const owner = findGroupOwningMember(draft.groups, ref.opt.key);
+        const inCurrent = owner?.id === activeGroup.id;
+        const inOther = owner && owner.id !== activeGroup.id ? owner : undefined;
+        ref.checkbox.checked = inCurrent;
+        ref.row.dataset.checked = String(inCurrent);
+        if (inOther) {
+            ref.metaNode.dataset.other = 'true';
+            (0, i18n_1.setUiElementText)(ref.metaNode, (0, i18n_1.message)('groups.inOtherGroup', { group: inOther.name }));
+            ref.metaNode.hidden = false;
+        }
+        else if (ref.opt.meta !== '') {
+            delete ref.metaNode.dataset.other;
+            (0, i18n_1.setUiElementText)(ref.metaNode, ref.opt.meta);
+            ref.metaNode.hidden = false;
+        }
+        else {
+            delete ref.metaNode.dataset.other;
+            (0, i18n_1.setUiElementText)(ref.metaNode, '');
+            ref.metaNode.hidden = true;
+        }
+    };
+    const renderMembersChecklist = (membersContainer, activeGroup) => {
+        membersContainer.replaceChildren();
+        visibleMemberRefs = [];
+        const query = memberSearch.trim().toLowerCase();
+        // Build owner map once per filter pass (O(totalMembers) instead of O(N*G))
+        const ownerByCanonical = new Map();
+        for (const g of draft.groups) {
+            for (const m of g.members) {
+                ownerByCanonical.set((0, theme_and_dom_1.canonicalPickerMemberKey)(m), g);
+            }
+        }
+        const filtered = [];
+        for (const opt of memoizedCatalog) {
+            const owner = ownerByCanonical.get(opt.canonicalKey);
+            if (memberKindFilter === 'selected' && owner?.id !== activeGroup.id)
+                continue;
+            if (memberKindFilter === 'ungrouped' && owner !== undefined)
+                continue;
+            if (memberKindFilter === 'builtin' && opt.kind !== 'builtin')
+                continue;
+            if (memberKindFilter === 'custom' && opt.kind !== 'custom')
+                continue;
+            if (query && !opt.searchText.includes(query))
+                continue;
+            filtered.push(opt);
+        }
+        if (!filtered.length) {
+            membersContainer.append((0, theme_and_dom_1.element)('p', 'agy-muted', (0, i18n_1.message)('groups.noMatchingModels')));
+            return;
+        }
+        // Float currently selected members to top on group switch / filter change (stays stable while clicking checkboxes!)
+        const selectedFirst = [];
+        const unselectedRest = [];
+        for (const opt of filtered) {
+            if (ownerByCanonical.get(opt.canonicalKey)?.id === activeGroup.id)
+                selectedFirst.push(opt);
+            else
+                unselectedRest.push(opt);
+        }
+        const ordered = [...selectedFirst, ...unselectedRest];
+        const locked = loading || !loadSucceeded;
+        const fragment = document.createDocumentFragment();
+        for (const opt of ordered) {
+            const owner = ownerByCanonical.get(opt.canonicalKey);
+            const inCurrent = owner?.id === activeGroup.id;
+            const inOther = owner && owner.id !== activeGroup.id ? owner : undefined;
+            const row = (0, theme_and_dom_1.element)('label', 'agy-groups-member-row');
+            row.dataset.checked = String(inCurrent);
+            const checkbox = (0, theme_and_dom_1.element)('input', 'no-focus-ring');
+            checkbox.type = 'checkbox';
+            checkbox.checked = inCurrent;
+            checkbox.disabled = locked;
+            checkbox.dataset.memberKey = opt.key;
+            const dot = (0, theme_and_dom_1.element)('span', 'agy-groups-member-dot');
+            dot.dataset.kind = opt.kind;
+            dot.setAttribute('aria-hidden', 'true');
+            const copy = (0, theme_and_dom_1.element)('span', 'agy-groups-member-copy');
+            const top = (0, theme_and_dom_1.element)('span', 'agy-groups-member-top');
+            top.append(dot, (0, theme_and_dom_1.element)('span', 'agy-groups-member-name', opt.displayName), (0, theme_and_dom_1.element)('span', 'agy-pill', (0, i18n_1.message)(opt.kind === 'builtin' ? 'groups.badgeBuiltin' : 'groups.badgeCustom')));
+            const metaNode = (0, theme_and_dom_1.element)('span', 'agy-groups-member-meta');
+            if (inOther) {
+                metaNode.dataset.other = 'true';
+                (0, i18n_1.setUiElementText)(metaNode, (0, i18n_1.message)('groups.inOtherGroup', { group: inOther.name }));
+            }
+            else if (opt.meta !== '') {
+                (0, i18n_1.setUiElementText)(metaNode, opt.meta);
+            }
+            else {
+                metaNode.hidden = true;
+            }
+            copy.append(top, metaNode);
+            row.append(checkbox, copy);
+            const ref = { row, checkbox, metaNode, opt };
+            visibleMemberRefs.push(ref);
+            // O(1) incremental checkbox toggle — zero DOM grid rebuild!
+            checkbox.addEventListener('change', () => {
+                if (loading || !loadSucceeded) {
+                    syncMemberRowVisual(ref, activeGroup);
+                    return;
+                }
+                if (checkbox.checked) {
+                    assignMemberExclusively(draft.groups, activeGroup.id, opt.key);
+                }
+                else {
+                    removeMemberFromGroup(activeGroup, opt.key);
+                }
+                syncMemberRowVisual(ref, activeGroup);
+                updateSidebarCounts();
+            });
+            fragment.append(row);
+        }
+        membersContainer.append(fragment);
+    };
+    const renderEditor = () => {
+        editorPane.replaceChildren();
+        visibleMemberRefs = [];
+        const activeGroup = draft.groups.find((g) => g.id === activeGroupId);
+        if (!activeGroup) {
+            editorPane.append((0, theme_and_dom_1.element)('p', 'agy-muted', (0, i18n_1.message)('groups.selectPrompt')));
+            return;
+        }
+        const locked = loading || !loadSucceeded;
+        // Top row: Group name input + Live Mini Picker Row Preview
+        const topRow = (0, theme_and_dom_1.element)('div', 'agy-groups-top-row');
+        const nameField = (0, theme_and_dom_1.element)('label', 'agy-field');
+        nameField.append((0, theme_and_dom_1.element)('span', '', (0, i18n_1.message)('groups.nameLabel')));
+        const nameInput = (0, theme_and_dom_1.element)('input', 'no-focus-ring');
+        nameInput.id = 'agy-group-name-input';
+        nameInput.type = 'text';
+        nameInput.maxLength = MAX_GROUP_NAME_LENGTH;
+        nameInput.value = activeGroup.name;
+        nameInput.disabled = locked;
+        (0, i18n_1.bindUiAttribute)(nameInput, 'placeholder', (0, i18n_1.message)('groups.namePlaceholder'));
+        nameField.append(nameInput);
+        const previewWrap = (0, theme_and_dom_1.element)('div', 'agy-groups-mini-preview-wrap');
+        previewWrap.append((0, theme_and_dom_1.element)('span', 'agy-groups-mini-preview-label', (0, i18n_1.message)('groups.previewLabel')));
+        const miniPreview = (0, theme_and_dom_1.element)('div', 'agy-groups-mini-preview');
+        miniPreview.id = 'agy-groups-mini-preview';
+        let previewIconSlot = (0, theme_and_dom_1.createPickerGroupIconWrap)(activeGroup.icon, '', activeGroup.color);
+        const previewNameNode = (0, theme_and_dom_1.element)('span', 'agy-groups-mini-preview-name', groupDisplayText(activeGroup));
+        const previewSubNode = (0, theme_and_dom_1.element)('span', 'agy-groups-mini-preview-sub', (0, i18n_1.message)('groups.previewSampleActive'));
+        const previewChev = (0, theme_and_dom_1.element)('span', 'agy-groups-mini-preview-chev', '›');
+        previewChev.setAttribute('aria-hidden', 'true');
+        miniPreview.append(previewIconSlot, previewNameNode, previewSubNode, previewChev);
+        previewWrap.append(miniPreview);
+        topRow.append(nameField, previewWrap);
+        const refreshMiniPreviewIcon = () => {
+            const nextIcon = (0, theme_and_dom_1.createPickerGroupIconWrap)(activeGroup.icon, '', activeGroup.color);
+            previewIconSlot.replaceWith(nextIcon);
+            previewIconSlot = nextIcon;
+        };
+        // O(1) name input — never rebuilds sidebar!
+        nameInput.addEventListener('input', () => {
+            if (loading || !loadSucceeded) {
+                nameInput.value = activeGroup.name;
+                return;
+            }
+            activeGroup.name = nameInput.value;
+            (0, i18n_1.setUiElementText)(previewNameNode, groupDisplayText(activeGroup));
+            updateSidebarActiveName(activeGroup);
+        });
+        // Style controls: 12 Bespoke Icons + 7 Gradient Color Swatches
+        const styleRow = (0, theme_and_dom_1.element)('div', 'agy-groups-style-row');
+        const iconField = (0, theme_and_dom_1.element)('div', 'agy-field');
+        iconField.append((0, theme_and_dom_1.element)('span', '', (0, i18n_1.message)('groups.iconLabel')));
+        const iconPicker = (0, theme_and_dom_1.element)('div', 'agy-icon-picker');
+        iconPicker.setAttribute('role', 'radiogroup');
+        (0, i18n_1.bindUiAttribute)(iconPicker, 'aria-label', (0, i18n_1.message)('groups.iconLabel'));
+        const iconButtons = [];
+        const renderIconPickerSvgs = () => {
+            const colorId = (0, theme_and_dom_1.normalizePickerGroupColor)(activeGroup.color);
+            for (const btn of iconButtons) {
+                const id = btn.dataset.iconId;
+                btn.replaceChildren((0, theme_and_dom_1.createPickerGroupIconSvg)(id, 18, colorId));
+            }
+        };
+        for (const iconId of types_1.PICKER_GROUP_ICON_IDS) {
+            const btn = (0, theme_and_dom_1.element)('button', 'agy-icon-choice no-focus-ring');
+            btn.type = 'button';
+            btn.setAttribute('role', 'radio');
+            btn.dataset.iconId = iconId;
+            btn.setAttribute('aria-checked', String(activeGroup.icon === iconId));
+            btn.disabled = locked;
+            const labelMsg = (0, i18n_1.message)(ICON_LABEL_KEYS[iconId]);
+            (0, i18n_1.bindUiAttribute)(btn, 'aria-label', labelMsg);
+            (0, theme_and_dom_1.attachTooltip)(btn, labelMsg);
+            btn.append((0, theme_and_dom_1.createPickerGroupIconSvg)(iconId, 18, activeGroup.color));
+            btn.addEventListener('click', () => {
+                if (loading || !loadSucceeded)
+                    return;
+                activeGroup.icon = iconId;
+                for (const other of iconButtons) {
+                    other.setAttribute('aria-checked', String(other.dataset.iconId === iconId));
+                }
+                refreshMiniPreviewIcon();
+                updateSidebarActiveIcon(activeGroup);
+            });
+            iconButtons.push(btn);
+            iconPicker.append(btn);
+        }
+        iconField.append(iconPicker);
+        const colorField = (0, theme_and_dom_1.element)('div', 'agy-field');
+        colorField.append((0, theme_and_dom_1.element)('span', '', (0, i18n_1.message)('groups.colorLabel')));
+        const colorPicker = (0, theme_and_dom_1.element)('div', 'agy-color-picker');
+        colorPicker.setAttribute('role', 'radiogroup');
+        (0, i18n_1.bindUiAttribute)(colorPicker, 'aria-label', (0, i18n_1.message)('groups.colorLabel'));
+        const colorButtons = [];
+        const currentColor = (0, theme_and_dom_1.normalizePickerGroupColor)(activeGroup.color);
+        for (const colorId of types_1.PICKER_GROUP_COLOR_IDS) {
+            const btn = (0, theme_and_dom_1.element)('button', 'agy-color-choice no-focus-ring');
+            btn.type = 'button';
+            btn.setAttribute('role', 'radio');
+            btn.dataset.colorId = colorId;
+            btn.setAttribute('aria-checked', String(currentColor === colorId));
+            btn.disabled = locked;
+            const swatch = (0, theme_and_dom_1.element)('span', 'agy-color-swatch');
+            swatch.style.background = (0, theme_and_dom_1.getPickerGroupSwatchGradient)(colorId);
+            swatch.setAttribute('aria-hidden', 'true');
+            btn.append(swatch, (0, theme_and_dom_1.element)('span', '', (0, i18n_1.message)(COLOR_LABEL_KEYS[colorId])));
+            btn.addEventListener('click', () => {
+                if (loading || !loadSucceeded)
+                    return;
+                if (colorId === 'auto')
+                    delete activeGroup.color;
+                else
+                    activeGroup.color = colorId;
+                for (const other of colorButtons) {
+                    other.setAttribute('aria-checked', String(other.dataset.colorId === colorId));
+                }
+                renderIconPickerSvgs();
+                refreshMiniPreviewIcon();
+                updateSidebarActiveIcon(activeGroup);
+            });
+            colorButtons.push(btn);
+            colorPicker.append(btn);
+        }
+        colorField.append(colorPicker);
+        styleRow.append(iconField, colorField);
+        // Members 2-column section with 5 quick filters + bulk select/clear
+        const membersSection = (0, theme_and_dom_1.element)('div', 'agy-field agy-groups-members-section');
+        const membersHead = (0, theme_and_dom_1.element)('div', 'agy-groups-members-head');
+        membersHead.append((0, theme_and_dom_1.element)('span', '', (0, i18n_1.message)('groups.membersLabel')));
+        const bulkActions = (0, theme_and_dom_1.element)('div', 'agy-groups-bulk-actions');
+        const selectFilteredBtn = (0, theme_and_dom_1.element)('button', 'agy-btn agy-button agy-button-xs agy-btn-ghost no-focus-ring', (0, i18n_1.message)('groups.selectFiltered'));
+        selectFilteredBtn.id = 'agy-groups-select-filtered';
+        selectFilteredBtn.type = 'button';
+        selectFilteredBtn.disabled = locked;
+        const clearGroupBtn = (0, theme_and_dom_1.element)('button', 'agy-btn agy-button agy-button-xs agy-btn-ghost no-focus-ring', (0, i18n_1.message)('groups.clearGroup'));
+        clearGroupBtn.id = 'agy-groups-clear-group';
+        clearGroupBtn.type = 'button';
+        clearGroupBtn.disabled = locked;
+        bulkActions.append(selectFilteredBtn, clearGroupBtn);
+        membersHead.append(bulkActions);
+        const filterRow = (0, theme_and_dom_1.element)('div', 'agy-groups-filter-row');
+        const filterInput = (0, theme_and_dom_1.element)('input', 'no-focus-ring');
+        filterInput.id = 'agy-group-members-filter';
+        filterInput.type = 'search';
+        filterInput.value = memberSearch;
+        (0, i18n_1.bindUiAttribute)(filterInput, 'placeholder', (0, i18n_1.message)('groups.membersFilterPlaceholder'));
+        const pills = (0, theme_and_dom_1.element)('div', 'agy-groups-filter-pills');
+        const membersContainer = (0, theme_and_dom_1.element)('div', 'agy-groups-members-list');
+        const kindDefs = [
+            ['all', 'groups.filterAll'],
+            ['selected', 'groups.filterSelected'],
+            ['ungrouped', 'groups.filterUngrouped'],
+            ['builtin', 'groups.filterBuiltin'],
+            ['custom', 'groups.filterCustom'],
+        ];
+        const kindButtons = [];
+        for (const [kind, key] of kindDefs) {
+            const pill = (0, theme_and_dom_1.element)('button', kind === memberKindFilter
+                ? 'agy-btn agy-button agy-button-xs agy-primary'
+                : 'agy-btn agy-button agy-button-xs agy-btn-ghost', (0, i18n_1.message)(key));
+            pill.type = 'button';
+            pill.dataset.filter = kind;
+            pill.addEventListener('click', () => {
+                memberKindFilter = kind;
+                for (const b of kindButtons) {
+                    const isActive = b.dataset.filter === kind;
+                    b.classList.toggle('agy-primary', isActive);
+                    b.classList.toggle('agy-btn-ghost', !isActive);
+                }
+                renderMembersChecklist(membersContainer, activeGroup);
+            });
+            kindButtons.push(pill);
+            pills.append(pill);
+        }
+        selectFilteredBtn.addEventListener('click', () => {
+            if (loading || !loadSucceeded || !visibleMemberRefs.length)
+                return;
+            for (const ref of visibleMemberRefs) {
+                assignMemberExclusively(draft.groups, activeGroup.id, ref.opt.key);
+                syncMemberRowVisual(ref, activeGroup);
+            }
+            updateSidebarCounts();
+        });
+        clearGroupBtn.addEventListener('click', () => {
+            if (loading || !loadSucceeded || !activeGroup.members.length)
+                return;
+            activeGroup.members.length = 0;
+            for (const ref of visibleMemberRefs) {
+                syncMemberRowVisual(ref, activeGroup);
+            }
+            updateSidebarCounts();
+        });
+        filterInput.addEventListener('input', () => {
+            memberSearch = filterInput.value;
+            renderMembersChecklist(membersContainer, activeGroup);
+        });
+        filterRow.append(filterInput, pills);
+        // Inline "Add built-in model name" row
+        const addNativeRow = (0, theme_and_dom_1.element)('div', 'agy-groups-add-native');
+        const addNativeInput = (0, theme_and_dom_1.element)('input', 'no-focus-ring');
+        addNativeInput.id = 'agy-group-add-native-input';
+        addNativeInput.type = 'text';
+        addNativeInput.maxLength = 120;
+        addNativeInput.disabled = locked;
+        (0, i18n_1.bindUiAttribute)(addNativeInput, 'placeholder', (0, i18n_1.message)('groups.addNativePlaceholder'));
+        const addNativeBtn = (0, theme_and_dom_1.element)('button', 'agy-btn agy-button agy-button-xs', (0, i18n_1.message)('groups.addNativeBtn'));
+        addNativeBtn.id = 'agy-group-add-native-btn';
+        addNativeBtn.type = 'button';
+        addNativeBtn.disabled = locked;
+        const handleAddNative = () => {
+            if (loading || !loadSucceeded)
+                return;
+            const clean = addNativeInput.value.replace(/\s+/g, ' ').trim();
+            if (!clean || (0, theme_and_dom_1.isHostRoleMenuLabel)(clean) || (0, host_dom_labels_1.matchesHostLabel)('viewUsage', clean))
+                return;
+            const lower = clean.toLowerCase();
+            const existingNative = memoizedCatalog.find((opt) => opt.kind === 'builtin' && opt.displayName.toLowerCase() === lower)?.displayName ||
+                clean;
+            (0, theme_and_dom_1.recordKnownNativeModels)([existingNative]);
+            assignMemberExclusively(draft.groups, activeGroup.id, `native:${existingNative}`);
+            addNativeInput.value = '';
+            rebuildMemberCatalog();
+            updateSidebarCounts();
+            renderMembersChecklist(membersContainer, activeGroup);
+        };
+        addNativeBtn.addEventListener('click', handleAddNative);
+        addNativeInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAddNative();
+            }
+        });
+        addNativeRow.append(addNativeInput, addNativeBtn);
+        renderMembersChecklist(membersContainer, activeGroup);
+        membersSection.append(membersHead, filterRow, membersContainer, addNativeRow);
+        editorPane.append(topRow, styleRow, membersSection);
+    };
+    const renderAll = () => {
+        renderSidebar();
+        renderEditor();
+    };
+    // Sidebar top actions: New group + Group by provider
+    const newGroupBtn = (0, theme_and_dom_1.element)('button', 'agy-btn agy-button agy-button-xs agy-primary', (0, i18n_1.message)('groups.newGroup'));
+    newGroupBtn.id = 'agy-groups-new-btn';
+    newGroupBtn.type = 'button';
+    newGroupBtn.disabled = true;
+    newGroupBtn.addEventListener('click', () => {
+        if (loading || !loadSucceeded || draft.groups.length >= MAX_PICKER_GROUPS)
+            return;
+        const existingIds = new Set(draft.groups.map((g) => g.id.trim().toLowerCase()));
+        const existingNames = new Set(draft.groups.map((g) => g.name.trim().toLowerCase()));
+        let nextIndex = draft.groups.length + 1;
+        let defaultName = (0, i18n_1.formatUiMessage)((0, i18n_1.message)('groups.defaultName', { index: nextIndex }));
+        while (existingNames.has(defaultName.toLowerCase())) {
+            nextIndex++;
+            defaultName = (0, i18n_1.formatUiMessage)((0, i18n_1.message)('groups.defaultName', { index: nextIndex }));
+        }
+        const created = {
+            id: generateGroupId(`group-${nextIndex}`, existingIds),
+            name: defaultName,
+            icon: 'layers',
+            members: [],
+        };
+        draft.groups.push(created);
+        activeGroupId = created.id;
+        renderAll();
+        document.getElementById('agy-group-name-input')?.focus();
+    });
+    const autoProviderBtn = (0, theme_and_dom_1.element)('button', 'agy-btn agy-button agy-button-xs', (0, i18n_1.message)('groups.autoByProvider'));
+    autoProviderBtn.id = 'agy-groups-auto-provider-btn';
+    autoProviderBtn.type = 'button';
+    autoProviderBtn.disabled = true;
+    (0, theme_and_dom_1.attachTooltip)(autoProviderBtn, (0, i18n_1.message)('groups.autoByProviderTip'));
+    autoProviderBtn.addEventListener('click', () => {
+        if (loading || !loadSucceeded)
+            return;
+        const enabledCustom = modelsCatalog.filter((m) => m && m.enabled !== false && m.name);
+        let assignedCount = 0;
+        const existingIds = new Set(draft.groups.map((g) => g.id.trim().toLowerCase()));
+        for (const model of enabledCustom) {
+            const key = `custom:${model.name}`;
+            if (findGroupOwningMember(draft.groups, key))
+                continue;
+            const providerLabel = (types_1.PROVIDER_DISPLAY_LABELS[model.provider] || model.provider || 'Custom').trim();
+            let targetGroup = draft.groups.find((g) => g.name.trim().toLowerCase() === providerLabel.toLowerCase());
+            if (!targetGroup) {
+                if (draft.groups.length >= MAX_PICKER_GROUPS)
+                    break;
+                const nextId = generateGroupId(providerLabel, existingIds);
+                existingIds.add(nextId);
+                targetGroup = {
+                    id: nextId,
+                    name: providerLabel.slice(0, MAX_GROUP_NAME_LENGTH),
+                    icon: PROVIDER_DEFAULT_ICONS[model.provider] || 'layers',
+                    members: [],
+                };
+                draft.groups.push(targetGroup);
+            }
+            targetGroup.members.push(key);
+            assignedCount++;
+        }
+        if (assignedCount > 0) {
+            if (!activeGroupId && draft.groups.length)
+                activeGroupId = draft.groups[0].id;
+            (0, theme_and_dom_1.setStatus)(status, (0, i18n_1.message)('groups.autoByProviderAdded', { count: assignedCount }));
+            renderAll();
+        }
+        else {
+            (0, theme_and_dom_1.setStatus)(status, (0, i18n_1.message)('groups.autoByProviderNone'));
+        }
+    });
+    sidebarActions.append(newGroupBtn, autoProviderBtn);
+    // Footer
+    const footerNote = (0, theme_and_dom_1.element)('p', 'agy-modal-foot-note', (0, i18n_1.message)('groups.footerNote'));
+    const footerActions = (0, theme_and_dom_1.element)('div', 'agy-actions');
+    const cancelBtn = (0, theme_and_dom_1.element)('button', 'agy-btn agy-button agy-button-sm', (0, i18n_1.message)('common.cancel'));
+    cancelBtn.type = 'button';
+    cancelBtn.addEventListener('click', close);
+    const saveBtn = (0, theme_and_dom_1.button)((0, i18n_1.message)('groups.saveGroups'), async () => {
+        if (loading || !loadSucceeded)
+            return;
+        const validated = validateDraftConfig(draft.groups);
+        const saved = (0, types_1.requireSuccess)(await types_1.storageAPI.savePickerGroups(validated, loadedRevision), (0, i18n_1.message)('groups.saveError'));
+        const nextPayload = {
+            success: true,
+            config: saved.config,
+            configSource: saved.configSource || 'file',
+            revision: saved.revision,
+        };
+        state.pickerGroupsConfig = nextPayload;
+        (0, theme_and_dom_1.writePickerGroupsCache)(saved.config);
+        state.onSyncPickerGroups(saved.config);
+        if (!options?.stacked) {
+            const mainStatus = document.getElementById('agy-main-status');
+            if (mainStatus) {
+                (0, theme_and_dom_1.setStatus)(mainStatus, (0, i18n_1.message)('groups.savedNotice', { count: saved.config.groups.length }));
+            }
+        }
+        options?.onSaved?.(nextPayload);
+        close();
+    }, status, true, 'sm', { keepDisabled: () => loading || !loadSucceeded });
+    saveBtn.id = 'agy-groups-save-btn';
+    saveBtn.disabled = true;
+    footerActions.append(cancelBtn, saveBtn);
+    footer.append(footerNote, footerActions);
+    // Instant frame-0 warm paint so the modal appears immediately without blank flash
+    rebuildMemberCatalog();
+    if (draft.groups.length || modelsCatalog.length) {
+        renderAll();
+    }
+    // Reconcile with authoritative storage over IPC (always fetch full model list when state.modelList is empty
+    // because customModelsCache only stores enabled models).
+    try {
+        const [rawPayload, fetchedModels] = await Promise.all([
+            types_1.storageAPI.getPickerGroups(),
+            state.modelList.length
+                ? Promise.resolve([...state.modelList])
+                : types_1.storageAPI
+                    .getCustomModels()
+                    .then((raw) => (0, types_1.assertIpcArray)(raw, (0, i18n_1.message)('models.loadError'))),
+        ]);
+        if (!body.isConnected)
+            return;
+        const payload = (0, types_1.requireSuccess)(rawPayload, (0, i18n_1.message)('groups.loadError'));
+        if (!payload.config || !Array.isArray(payload.config.groups)) {
+            throw new i18n_1.UiError((0, i18n_1.message)('groups.loadError'));
+        }
+        modelsCatalog = fetchedModels;
+        draft = cloneGroupsConfig(payload.config);
+        loadedRevision = payload.configSource === 'corrupt-fallback' ? undefined : payload.revision;
+        state.pickerGroupsConfig = {
+            success: true,
+            config: payload.config,
+            configSource: payload.configSource || 'default',
+            revision: payload.revision,
+        };
+        (0, theme_and_dom_1.writePickerGroupsCache)(payload.config);
+        if (payload.configSource === 'corrupt-fallback') {
+            (0, theme_and_dom_1.setStatus)(status, (0, i18n_1.message)('groups.corruptLoadedStatus'), true);
+        }
+        activeGroupId =
+            activeGroupId && draft.groups.some((g) => g.id === activeGroupId) ? activeGroupId : (draft.groups[0]?.id ?? null);
+        loadSucceeded = true;
+    }
+    catch (error) {
+        if (body.isConnected) {
+            (0, theme_and_dom_1.setStatus)(status, (0, types_1.formatErrorMessage)(error, '') || (0, i18n_1.message)('groups.loadError'), true);
+        }
+    }
+    finally {
+        loading = false;
+        if (body.isConnected) {
+            rebuildMemberCatalog();
+            newGroupBtn.disabled = !loadSucceeded;
+            autoProviderBtn.disabled = !loadSucceeded;
+            saveBtn.disabled = !loadSucceeded;
+            renderAll();
+        }
+    }
+}
+  },
   './model-manager-panel': function (exports, module) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createModelManagerPanel = createModelManagerPanel;
@@ -6346,6 +8298,7 @@ const types_1 = __load("./types");
 const theme_and_dom_1 = __load("./theme-and-dom");
 const i18n_1 = __load("./i18n");
 const google_fleet_panel_1 = __load("./google-fleet-panel");
+const picker_groups_modal_1 = __load("./picker-groups-modal");
 const roles_swarm_modal_1 = __load("./roles-swarm-modal");
 function pluralModelsMessage(count) {
     return (0, i18n_1.message)(count === 1 ? 'common.countModelsOne' : 'common.countModelsMany', { count });
@@ -6489,6 +8442,7 @@ function createModelManagerPanel(state, googleFleet) {
             ].map((row) => row.dataset.modelName);
             (0, theme_and_dom_1.setStatus)(status, (0, i18n_1.message)('models.deletingStatus'));
             (0, types_1.requireSuccess)(await types_1.storageAPI.deleteCustomModel(model.name));
+            void (0, picker_groups_modal_1.refreshPickerGroupsFromServer)(state);
             state.onNotifyConfigChange('new-session', (0, i18n_1.message)('models.deletedNotice', { name: model.displayName || model.name }));
             // The user may have closed this dialog while storage was updating.
             const dialogStillOpen = body.isConnected;
@@ -7163,6 +9117,79 @@ function createModelManagerPanel(state, googleFleet) {
                 ['true', (0, i18n_1.message)('common.enabled')],
                 ['false', (0, i18n_1.message)('common.disabled')],
             ], String(seedModel?.enabled !== false));
+            const pickerGroupField = (0, theme_and_dom_1.element)('label', 'agy-field agy-span-all');
+            pickerGroupField.append((0, theme_and_dom_1.element)('span', '', (0, i18n_1.message)('models.pickerGroup')));
+            const pickerGroupSelect = (0, theme_and_dom_1.element)('select', 'no-focus-ring');
+            pickerGroupSelect.id = 'agy-model-picker-group';
+            pickerGroupField.append(pickerGroupSelect);
+            (0, theme_and_dom_1.attachFieldInfo)(pickerGroupSelect, (0, i18n_1.message)('models.pickerGroupInfo'));
+            const pickerGroupHead = pickerGroupField.querySelector(':scope > .agy-field-head');
+            const manageGroupsLink = (0, theme_and_dom_1.element)('button', 'agy-btn agy-button agy-button-xs agy-btn-ghost', (0, i18n_1.message)('models.pickerGroupManage'));
+            manageGroupsLink.id = 'agy-model-manage-groups';
+            manageGroupsLink.type = 'button';
+            manageGroupsLink.style.marginLeft = 'auto';
+            if (pickerGroupHead) {
+                pickerGroupHead.classList.add('agy-picker-group-field-head');
+                pickerGroupHead.append(manageGroupsLink);
+            }
+            else {
+                pickerGroupField.append(manageGroupsLink);
+            }
+            modelOptionsGrid.append(pickerGroupField);
+            const initialModelMemberKey = mode === 'edit' && existing?.name ? `custom:${existing.name}` : '';
+            let initialPickerGroupId = '';
+            let pickerGroupTouched = false;
+            const populatePickerGroupSelect = (cfg, keepSelection) => {
+                const currentVal = keepSelection ? pickerGroupSelect.value : '';
+                const ownerId = initialModelMemberKey
+                    ? cfg.groups.find((g) => g.members.includes(initialModelMemberKey))?.id || ''
+                    : '';
+                initialPickerGroupId = ownerId;
+                const noneOpt = (0, theme_and_dom_1.element)('option', '', (0, i18n_1.message)('models.pickerGroupNone'));
+                noneOpt.value = '';
+                const groupOpts = cfg.groups.map((g) => {
+                    const opt = (0, theme_and_dom_1.element)('option', '', g.name);
+                    opt.value = g.id;
+                    return opt;
+                });
+                pickerGroupSelect.replaceChildren(noneOpt, ...groupOpts);
+                const preferred = keepSelection && pickerGroupTouched ? currentVal : ownerId;
+                pickerGroupSelect.value = cfg.groups.some((g) => g.id === preferred) ? preferred : '';
+            };
+            pickerGroupSelect.addEventListener('change', () => {
+                pickerGroupTouched = true;
+            });
+            const cachedGroups = state.pickerGroupsConfig?.config ||
+                (0, theme_and_dom_1.readPickerGroupsCache)() || { schemaVersion: 1, groups: [] };
+            populatePickerGroupSelect(cachedGroups, false);
+            void types_1.storageAPI
+                .getPickerGroups()
+                .then((payload) => {
+                if (!body.isConnected || !payload?.config || !Array.isArray(payload.config.groups))
+                    return;
+                state.pickerGroupsConfig = {
+                    success: true,
+                    config: payload.config,
+                    configSource: payload.configSource || 'default',
+                    revision: payload.revision,
+                };
+                populatePickerGroupSelect(payload.config, pickerGroupTouched);
+            })
+                .catch(() => {
+                /* ignore non-critical picker group preload errors */
+            });
+            manageGroupsLink.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                void openPickerGroups({
+                    stacked: true,
+                    onSaved: (saved) => {
+                        if (body.isConnected) {
+                            populatePickerGroupSelect(saved.config, true);
+                        }
+                    },
+                });
+            });
             modelSection.append(modelIdentityGrid, discoveryPanel, modelOptionsGrid);
             const googleConfig = (0, theme_and_dom_1.element)('div', 'agy-subcard');
             googleConfig.id = 'agy-google-account-config';
@@ -7524,7 +9551,7 @@ function createModelManagerPanel(state, googleFleet) {
                 if (typeof nextMaxOutput === 'number' &&
                     typeof effectiveContext === 'number' &&
                     nextMaxOutput >= effectiveContext) {
-                    nextMaxOutput = effectiveContext > 1 ? effectiveContext - 1 : undefined;
+                    nextMaxOutput = undefined;
                 }
                 const canUpdateMaxOutput = !maxOutput.value.trim() ||
                     (replaceAutoLimits && lastAutoMaxOutput !== '' && maxOutput.value === lastAutoMaxOutput);
@@ -8021,7 +10048,7 @@ function createModelManagerPanel(state, googleFleet) {
                     typeof config.maxOutputTokens === 'number' &&
                     config.maxOutputTokens >= config.contextWindow &&
                     (mode !== 'discover' || !maxOutput.value.trim())) {
-                    config.maxOutputTokens = config.contextWindow > 1 ? config.contextWindow - 1 : undefined;
+                    delete config.maxOutputTokens;
                 }
                 delete config.originalName;
                 delete config.copyFrom;
@@ -8427,6 +10454,19 @@ function createModelManagerPanel(state, googleFleet) {
             const saveModelBtn = (0, theme_and_dom_1.button)((0, i18n_1.message)('models.saveModel'), async () => {
                 const payload = modelConfig(modelId.value, displayName.value.trim());
                 (0, types_1.requireSuccess)(await types_1.storageAPI.saveCustomModel(payload), (0, i18n_1.message)('models.saveFailed'));
+                const canonicalSavedName = payload.name.startsWith('models/') ? payload.name : `models/${payload.name}`;
+                const desiredGroupId = pickerGroupSelect.value;
+                if (desiredGroupId !== initialPickerGroupId) {
+                    try {
+                        await (0, picker_groups_modal_1.syncModelGroupAssignment)(state, canonicalSavedName, desiredGroupId);
+                    }
+                    catch {
+                        /* model already saved; do not block dialog close on group sync error */
+                    }
+                }
+                else if (mode === 'edit' && existing?.name && existing.name !== canonicalSavedName) {
+                    void (0, picker_groups_modal_1.refreshPickerGroupsFromServer)(state);
+                }
                 const changeScope = classifyModelSaveScope(payload, existing, mode);
                 state.onNotifyConfigChange(changeScope, (0, i18n_1.message)('models.savedModelNotice', { name: payload.displayName || payload.name }));
                 await modelsChanged();
@@ -8911,6 +10951,9 @@ function createModelManagerPanel(state, googleFleet) {
     async function openOrchestratorRoles() {
         await (0, roles_swarm_modal_1.openRolesSwarmModal)({ state, modelsChanged });
     }
+    async function openPickerGroups(options) {
+        await (0, picker_groups_modal_1.openPickerGroupsModal)(state, options);
+    }
     return {
         modelsChanged,
         renderCustomModelsList,
@@ -8920,6 +10963,1130 @@ function createModelManagerPanel(state, googleFleet) {
         openDiagnostics,
         openGateway,
         openOrchestratorRoles,
+        openPickerGroups,
+    };
+}
+  },
+  './picker-groups-menu': function (exports, module) {
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.extractNativeModelBaseLabel = extractNativeModelBaseLabel;
+exports.classifyPrimaryMenuRows = classifyPrimaryMenuRows;
+exports.createPickerGroupsMenuController = createPickerGroupsMenuController;
+const i18n_1 = __load("./i18n");
+const host_dom_labels_1 = __load("./host-dom-labels");
+const theme_and_dom_1 = __load("./theme-and-dom");
+const NATIVE_TRAILING_EFFORT_RE = /\s+(?:Minimal|Low|Medium|High|Extra\s+High|Extra|XHigh|Max|Ultra|Off)$/i;
+const NATIVE_BADGE_WORD_RE = /^(?:New|Mới|Beta|Preview|Pro|Free)$/i;
+const FOOTER_AGENT_LABEL_RE = /^(?:Main\s+Agent|Subagent)$/i;
+const FOOTER_AGENT_PREFIX_RE = /^(?:[Mm]ain\s+[Aa]gent|[Ss]ubagent)(?:\b|[A-Z0-9])/;
+const GROUP_HOVER_OPEN_DELAY_MS = 100;
+const GROUP_HOVER_CLOSE_DELAY_MS = 160;
+function isNativeEffortGroupMember(member) {
+    if (member.kind !== 'builtin')
+        return false;
+    if (member.row.querySelector('[data-testid="model-selector-effort-group"]'))
+        return true;
+    const hasPopup = member.row.getAttribute('aria-haspopup');
+    return Boolean(hasPopup && hasPopup !== 'false');
+}
+function hasPositiveNativeEvidence(row) {
+    if (row.querySelector('[data-testid="model-selector-effort-group"]'))
+        return true;
+    const hasPopup = row.getAttribute('aria-haspopup');
+    if (hasPopup && hasPopup !== 'false')
+        return true;
+    if (row.querySelector('[data-testid="model-selector-icon"], img[data-icon]'))
+        return true;
+    return false;
+}
+function isFooterAgentRow(row) {
+    if (row.matches('[data-testid="agent-selector-submenu"]'))
+        return true;
+    const attrLabel = row.getAttribute('data-model-label')?.trim() || '';
+    if (attrLabel && FOOTER_AGENT_LABEL_RE.test(attrLabel))
+        return true;
+    const fullText = (0, theme_and_dom_1.rowOriginalText)(row).replace(/\s+/g, ' ').trim();
+    if (FOOTER_AGENT_LABEL_RE.test(fullText))
+        return true;
+    return row.getAttribute('aria-haspopup') === 'menu' && FOOTER_AGENT_PREFIX_RE.test(fullText);
+}
+function isRoleRow(row) {
+    if (row.matches('[data-testid="model-selector-orchestrator"], [data-testid="agent-selector-submenu"]')) {
+        return true;
+    }
+    const attrLabel = row.getAttribute('data-model-label')?.trim() || '';
+    if (attrLabel && (0, theme_and_dom_1.isHostRoleMenuLabel)(attrLabel))
+        return true;
+    const fullText = (0, theme_and_dom_1.rowOriginalText)(row).replace(/\s+/g, ' ').trim();
+    if ((0, theme_and_dom_1.isHostRoleMenuLabel)(fullText))
+        return true;
+    if (row.getAttribute('aria-haspopup') === 'menu' && theme_and_dom_1.ROLE_SUBMENU_PREFIX_RE.test(fullText)) {
+        return true;
+    }
+    return false;
+}
+function extractNativeModelBaseLabel(row) {
+    if (isRoleRow(row))
+        return '';
+    const effortGroup = row.querySelector('[data-testid="model-selector-effort-group"]');
+    if (effortGroup && !effortGroup.closest('.agy-reasoning-control, .agy-reasoning-panel')) {
+        const clean = (effortGroup.textContent || '').replace(/\s+/g, ' ').trim();
+        if (clean)
+            return clean;
+    }
+    const attrBase = row.getAttribute('data-model-base')?.trim() || row.getAttribute('data-model-label')?.trim() || '';
+    if (attrBase && !(0, theme_and_dom_1.isHostRoleMenuLabel)(attrBase) && !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', attrBase)) {
+        return attrBase.replace(/\s+/g, ' ').trim();
+    }
+    const leaves = [];
+    for (const el of Array.from(row.querySelectorAll('*'))) {
+        if (el.closest('.agy-custom-model-icon, .agy-trigger-effort, .agy-reasoning-control, .agy-reasoning-panel') ||
+            el.tagName.toLowerCase() === 'svg' ||
+            el.tagName.toLowerCase() === 'img' ||
+            el.hasAttribute('data-icon') ||
+            el.children.length > 0) {
+            continue;
+        }
+        const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!text)
+            continue;
+        if (theme_and_dom_1.NATIVE_EFFORT_WORD_RE.test(text) || NATIVE_BADGE_WORD_RE.test(text))
+            continue;
+        leaves.push(text);
+    }
+    if (leaves.length) {
+        const first = leaves[0];
+        if (!(0, theme_and_dom_1.isHostRoleMenuLabel)(first) && !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', first)) {
+            return first;
+        }
+        return '';
+    }
+    const fallback = (0, theme_and_dom_1.rowOriginalText)(row).replace(/\s+/g, ' ').trim().replace(NATIVE_TRAILING_EFFORT_RE, '').trim();
+    if (!fallback || theme_and_dom_1.ROLE_SUBMENU_PREFIX_RE.test(fallback) || (0, host_dom_labels_1.matchesHostLabel)('viewUsage', fallback)) {
+        return '';
+    }
+    return fallback;
+}
+function extractNativeEffortText(row) {
+    for (const el of Array.from(row.querySelectorAll('span, div'))) {
+        if (el.children.length > 0 ||
+            (el.hasAttribute('data-testid') && el.getAttribute('data-testid') === 'model-selector-effort-group') ||
+            el.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-trigger-effort')) {
+            continue;
+        }
+        const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (text && theme_and_dom_1.NATIVE_EFFORT_WORD_RE.test(text)) {
+            return text;
+        }
+    }
+    return '';
+}
+function isRowExplicitlySelected(row) {
+    if (row.getAttribute('aria-checked') === 'true' ||
+        row.getAttribute('aria-selected') === 'true' ||
+        row.getAttribute('data-state') === 'checked' ||
+        row.getAttribute('data-selected') === 'true' ||
+        row.hasAttribute('data-checked') ||
+        row.classList.contains('text-foreground') ||
+        row.dataset.agyEffortSelected === 'true') {
+        return true;
+    }
+    if (row.querySelector('[data-testid="menu-item-check"], [data-agy-effort-accessory]')) {
+        return true;
+    }
+    if (row.getAttribute('aria-haspopup') === 'menu') {
+        const trailingIconSpans = Array.from(row.querySelectorAll(':scope > span')).filter((span) => !span.classList.contains('agy-custom-model-icon') &&
+            !span.classList.contains('agy-reasoning-control') &&
+            !span.classList.contains('agy-trigger-effort') &&
+            !span.textContent?.trim() &&
+            Boolean(span.querySelector('svg')));
+        if (trailingIconSpans.length >= 2)
+            return true;
+    }
+    else {
+        const trailing = row.querySelector(':scope > .ml-auto.shrink-0');
+        if (trailing && !trailing.textContent?.trim() && trailing.querySelector('svg')) {
+            return true;
+        }
+    }
+    return false;
+}
+function cloneNativeLeadingIcon(realRow) {
+    const wrap = (0, theme_and_dom_1.element)('span', 'agy-group-member-icon');
+    wrap.setAttribute('aria-hidden', 'true');
+    const firstCandidate = realRow.querySelector('[data-testid="model-selector-icon"]') ||
+        realRow.querySelector('img[data-icon]') ||
+        realRow.querySelector('[data-icon]');
+    if (firstCandidate && !firstCandidate.closest('.agy-reasoning-control, .agy-reasoning-panel')) {
+        const cloned = firstCandidate.cloneNode(true);
+        cloned.removeAttribute('id');
+        cloned.removeAttribute('data-testid');
+        wrap.append(cloned);
+        return wrap;
+    }
+    for (const child of Array.from(realRow.childNodes)) {
+        if (child.nodeType === Node.TEXT_NODE) {
+            if ((child.textContent || '').trim())
+                break;
+            continue;
+        }
+        if (!(child instanceof Element))
+            continue;
+        if (child.classList.contains('agy-custom-model-icon') ||
+            child.classList.contains('agy-reasoning-control') ||
+            child.classList.contains('agy-reasoning-panel') ||
+            child.classList.contains('ml-auto')) {
+            continue;
+        }
+        const text = (child.textContent || '').trim();
+        if (text)
+            break;
+        const iconEl = child.tagName.toLowerCase() === 'svg' || child.tagName.toLowerCase() === 'img'
+            ? child
+            : child.querySelector('svg, img');
+        if (iconEl) {
+            const cloned = iconEl.cloneNode(true);
+            cloned.removeAttribute('id');
+            if (cloned.tagName.toLowerCase() === 'svg') {
+                cloned.setAttribute('width', '14');
+                cloned.setAttribute('height', '14');
+            }
+            wrap.append(cloned);
+            return wrap;
+        }
+    }
+    return wrap;
+}
+function classifyPrimaryMenuRows(realRows, matchedCustomRows, providersCache, modelsLoaded = true) {
+    const result = [];
+    for (const row of realRows) {
+        const customEntry = matchedCustomRows.get(row);
+        if (customEntry) {
+            const displayName = String(customEntry.displayName || customEntry.name).trim();
+            const effortText = (0, theme_and_dom_1.supportsReasoningEffort)(customEntry, providersCache)
+                ? (0, i18n_1.formatUiMessage)((0, theme_and_dom_1.savedEffortMessage)(customEntry))
+                : '';
+            result.push({
+                row,
+                kind: 'custom',
+                memberKey: `custom:${customEntry.name}`,
+                displayName,
+                effortText,
+                customEntry,
+                selected: isRowExplicitlySelected(row),
+                positiveNative: false,
+            });
+            continue;
+        }
+        if (isRoleRow(row)) {
+            result.push({
+                row,
+                kind: 'role',
+                memberKey: null,
+                displayName: (0, theme_and_dom_1.rowOriginalText)(row).trim(),
+                effortText: '',
+                selected: isRowExplicitlySelected(row),
+                positiveNative: false,
+            });
+            continue;
+        }
+        const positiveNative = hasPositiveNativeEvidence(row);
+        if (!modelsLoaded && !positiveNative) {
+            result.push({
+                row,
+                kind: 'unknown',
+                memberKey: null,
+                displayName: (0, theme_and_dom_1.rowOriginalText)(row).trim(),
+                effortText: '',
+                selected: isRowExplicitlySelected(row),
+                positiveNative: false,
+            });
+            continue;
+        }
+        const baseLabel = extractNativeModelBaseLabel(row);
+        result.push({
+            row,
+            kind: 'builtin',
+            memberKey: baseLabel ? `native:${baseLabel}` : null,
+            displayName: baseLabel || (0, theme_and_dom_1.rowOriginalText)(row).trim(),
+            effortText: extractNativeEffortText(row),
+            selected: isRowExplicitlySelected(row),
+            positiveNative,
+        });
+    }
+    return result;
+}
+function createPickerGroupsMenuController(opts) {
+    const { state, menu, header, pickerVisible } = opts;
+    let config = opts.initialConfig;
+    let disposed = false;
+    const rowToGroup = new Map();
+    const rowToMember = new Map();
+    const groupRowElements = new Map();
+    const groupRowDisposers = new Map();
+    const lastUsedByGroup = (0, theme_and_dom_1.readPickerGroupLastUsed)();
+    const lastObservedActiveByGroup = new Map();
+    const pendingSelectedByGroup = new Map();
+    let liveGroupMembers = new Map();
+    const rememberGroupLastUsed = (groupId, memberKey) => {
+        if (!groupId || !memberKey)
+            return;
+        const canonical = (0, theme_and_dom_1.canonicalPickerMemberKey)(memberKey);
+        if (lastUsedByGroup[groupId] === canonical)
+            return;
+        lastUsedByGroup[groupId] = canonical;
+        (0, theme_and_dom_1.recordPickerGroupLastUsed)(groupId, canonical);
+    };
+    let activeFlyout = null;
+    let hoverOpenTimer;
+    let hoverOpenGroupId;
+    let hoverCloseTimer;
+    let memberHoverTimer;
+    let memberHoverRow;
+    let enterFrameOuter;
+    let enterFrameInner;
+    const cancelHoverOpen = () => {
+        if (hoverOpenTimer !== undefined) {
+            clearTimeout(hoverOpenTimer);
+            hoverOpenTimer = undefined;
+        }
+        hoverOpenGroupId = undefined;
+    };
+    const cancelHoverClose = () => {
+        if (hoverCloseTimer !== undefined) {
+            clearTimeout(hoverCloseTimer);
+            hoverCloseTimer = undefined;
+        }
+    };
+    const cancelMemberHover = () => {
+        if (memberHoverTimer !== undefined) {
+            clearTimeout(memberHoverTimer);
+            memberHoverTimer = undefined;
+        }
+        memberHoverRow = undefined;
+    };
+    const cancelEnterAnimation = () => {
+        if (enterFrameOuter !== undefined && typeof window.cancelAnimationFrame === 'function') {
+            window.cancelAnimationFrame(enterFrameOuter);
+        }
+        if (enterFrameInner !== undefined && typeof window.cancelAnimationFrame === 'function') {
+            window.cancelAnimationFrame(enterFrameInner);
+        }
+        enterFrameOuter = undefined;
+        enterFrameInner = undefined;
+    };
+    const positionFlyout = (panel, groupRow) => {
+        (0, theme_and_dom_1.positionAnchoredFlyoutPanel)(menu, groupRow, panel, 224, 200);
+    };
+    const applyFallbackRowTokens = (target, isSelected) => {
+        if ((0, theme_and_dom_1.hasNativeAntigravityTheme)())
+            return;
+        const tokens = (0, theme_and_dom_1.sampleNativeMenuTokens)(menu, header);
+        if (tokens.itemFontFamily)
+            target.style.fontFamily = tokens.itemFontFamily;
+        if (tokens.itemFontSize)
+            target.style.fontSize = tokens.itemFontSize;
+        if (tokens.itemLineHeight)
+            target.style.lineHeight = tokens.itemLineHeight;
+        if (tokens.itemPaddingTop)
+            target.style.paddingTop = tokens.itemPaddingTop;
+        if (tokens.itemPaddingRight)
+            target.style.paddingRight = tokens.itemPaddingRight;
+        if (tokens.itemPaddingBottom)
+            target.style.paddingBottom = tokens.itemPaddingBottom;
+        if (tokens.itemPaddingLeft)
+            target.style.paddingLeft = tokens.itemPaddingLeft;
+        if (tokens.itemBorderRadius)
+            target.style.borderRadius = tokens.itemBorderRadius;
+        if (isSelected) {
+            if (tokens.selectedColor)
+                target.style.color = tokens.selectedColor;
+        }
+        else if (tokens.itemColor) {
+            target.style.color = tokens.itemColor;
+        }
+    };
+    const applyFallbackPanelTokens = (panel) => {
+        if ((0, theme_and_dom_1.hasNativeAntigravityTheme)())
+            return;
+        let current = menu;
+        while (current) {
+            const bg = window.getComputedStyle(current).backgroundColor;
+            if (bg && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)') {
+                panel.style.backgroundColor = bg;
+                break;
+            }
+            current = current.parentElement;
+        }
+        const menuStyle = window.getComputedStyle(menu);
+        const tokens = (0, theme_and_dom_1.sampleNativeMenuTokens)(menu, header);
+        if (menuStyle.color)
+            panel.style.color = menuStyle.color;
+        panel.style.fontFamily = tokens.itemFontFamily || menuStyle.fontFamily || '';
+        panel.style.fontSize = tokens.itemFontSize || '13px';
+        if (tokens.itemLineHeight)
+            panel.style.lineHeight = tokens.itemLineHeight;
+        if (menuStyle.borderRadius && menuStyle.borderRadius !== '0px')
+            panel.style.borderRadius = menuStyle.borderRadius;
+        if (menuStyle.borderColor &&
+            menuStyle.borderColor !== 'transparent' &&
+            menuStyle.borderColor !== 'rgba(0, 0, 0, 0)') {
+            panel.style.borderColor = menuStyle.borderColor;
+        }
+        if (menuStyle.boxShadow && menuStyle.boxShadow !== 'none')
+            panel.style.boxShadow = menuStyle.boxShadow;
+    };
+    const closeFlyout = (restoreFocus = false) => {
+        cancelHoverOpen();
+        cancelHoverClose();
+        cancelMemberHover();
+        cancelEnterAnimation();
+        if (!activeFlyout)
+            return;
+        const { groupRow, panel } = activeFlyout;
+        activeFlyout = null;
+        if (opts.isReasoningPanelActiveForFlyout(undefined, true)) {
+            opts.onCloseReasoningPanel(false);
+        }
+        delete groupRow.dataset.open;
+        groupRow.setAttribute('aria-expanded', 'false');
+        const popoverPanel = panel;
+        if (typeof popoverPanel.hidePopover === 'function') {
+            try {
+                popoverPanel.hidePopover();
+            }
+            catch {
+                /* ignore if already closed */
+            }
+        }
+        panel.remove();
+        if (restoreFocus && groupRow.isConnected) {
+            groupRow.focus({ preventScroll: true });
+        }
+    };
+    const scheduleHoverClose = (relatedTarget) => {
+        cancelHoverClose();
+        if (!activeFlyout || opts.isSavingReasoning())
+            return;
+        const nextNode = relatedTarget instanceof Node ? relatedTarget : null;
+        if (nextNode &&
+            (activeFlyout.panel.contains(nextNode) ||
+                activeFlyout.groupRow.contains(nextNode) ||
+                opts.isReasoningPanelActiveForFlyout(nextNode))) {
+            return;
+        }
+        hoverCloseTimer = setTimeout(() => {
+            hoverCloseTimer = undefined;
+            if (!activeFlyout || opts.isSavingReasoning())
+                return;
+            if (opts.isReasoningPanelActiveForFlyout())
+                return;
+            if (document.activeElement && activeFlyout.panel.contains(document.activeElement))
+                return;
+            closeFlyout(false);
+        }, GROUP_HOVER_CLOSE_DELAY_MS);
+    };
+    const computeMembersSignature = (group, members) => `${group.name}|${group.icon}|${(0, theme_and_dom_1.normalizePickerGroupColor)(group.color)}|` +
+        members
+            .map((m) => `${m.memberKey || m.displayName}:${m.displayName}:${m.effortText}:${m.selected ? '1' : '0'}`)
+            .join(';');
+    const attachMemberEffortCascade = (memberRow, cascade) => {
+        const { host, trigger, selected, onOpen, onToggle } = cascade;
+        trigger.type = 'button';
+        trigger.setAttribute('aria-haspopup', 'menu');
+        trigger.setAttribute('aria-expanded', 'false');
+        trigger.append((0, theme_and_dom_1.createChevronIcon)(menu));
+        for (const evt of ['pointerdown', 'mousedown', 'mouseup']) {
+            trigger.addEventListener(evt, (e) => e.stopPropagation());
+        }
+        trigger.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            cancelMemberHover();
+            if (!opts.isSavingReasoning())
+                onToggle();
+        });
+        trigger.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') {
+                e.preventDefault();
+                e.stopPropagation();
+                cancelMemberHover();
+                if (!opts.isSavingReasoning())
+                    onOpen(true);
+            }
+        });
+        const trailing = (0, theme_and_dom_1.element)('span', 'agy-group-member-trailing');
+        if (selected) {
+            const checkWrap = (0, theme_and_dom_1.element)('span', 'agy-group-member-check');
+            checkWrap.setAttribute('aria-hidden', 'true');
+            checkWrap.append((0, theme_and_dom_1.createCheckIcon)(menu));
+            trailing.append(checkWrap);
+        }
+        trailing.append(trigger);
+        host.append(trailing);
+        memberRow.addEventListener('mouseenter', () => {
+            cancelHoverClose();
+            opts.onCancelReasoningHoverClose();
+            if (opts.isSavingReasoning() || opts.isReasoningOpenForRow(memberRow)) {
+                cancelMemberHover();
+                return;
+            }
+            cancelMemberHover();
+            memberHoverRow = memberRow;
+            memberHoverTimer = setTimeout(() => {
+                memberHoverTimer = undefined;
+                memberHoverRow = undefined;
+                if (disposed || opts.isSavingReasoning() || !memberRow.isConnected || !pickerVisible(menu))
+                    return;
+                onOpen(false);
+            }, GROUP_HOVER_OPEN_DELAY_MS);
+        });
+        memberRow.addEventListener('mouseleave', (e) => {
+            if (memberHoverRow === memberRow)
+                cancelMemberHover();
+            if (!opts.isSavingReasoning() && opts.isReasoningOpenForRow(memberRow)) {
+                opts.onScheduleReasoningHoverClose(e.relatedTarget);
+            }
+        });
+        memberRow.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowRight' && !opts.isSavingReasoning()) {
+                e.preventDefault();
+                e.stopPropagation();
+                cancelMemberHover();
+                onOpen(true);
+            }
+        });
+    };
+    const buildMemberRow = (groupId, member) => {
+        const memberRow = (0, theme_and_dom_1.element)('div', 'agy-overlay-item agy-picker-group-member no-focus-ring');
+        memberRow.setAttribute('role', 'menuitemradio');
+        memberRow.tabIndex = 0;
+        if (member.memberKey)
+            memberRow.dataset.agyMemberKey = member.memberKey;
+        memberRow.setAttribute('aria-checked', String(member.selected));
+        if (member.selected)
+            memberRow.dataset.selected = 'true';
+        if (member.kind === 'custom') {
+            memberRow.append((0, theme_and_dom_1.createCustomModelIconWrap)('agy-group-member-icon'));
+        }
+        else {
+            memberRow.append(cloneNativeLeadingIcon(member.row));
+        }
+        const labelSpan = (0, theme_and_dom_1.element)('span', 'agy-group-member-label', member.displayName);
+        memberRow.append(labelSpan);
+        const hasCustomEffort = member.kind === 'custom' &&
+            Boolean(member.customEntry && (0, theme_and_dom_1.supportsReasoningEffort)(member.customEntry, state.providersCache));
+        const hasNativeEffort = isNativeEffortGroupMember(member);
+        if (hasCustomEffort && member.customEntry) {
+            const entry = member.customEntry;
+            const control = (0, theme_and_dom_1.element)('span', 'agy-reasoning-control');
+            control.dataset.modelName = entry.name;
+            const valueNode = (0, theme_and_dom_1.element)('span', 'agy-reasoning-value');
+            const trigger = (0, theme_and_dom_1.element)('button', 'agy-reasoning-trigger no-focus-ring');
+            (0, theme_and_dom_1.renderReasoningLabel)(valueNode, trigger, entry);
+            control.append(valueNode);
+            attachMemberEffortCascade(memberRow, {
+                host: control,
+                trigger,
+                selected: member.selected,
+                onOpen: (focusOption) => opts.onOpenMemberReasoning(memberRow, member.row, entry, valueNode, trigger, focusOption, memberRow),
+                onToggle: () => opts.onToggleMemberReasoning(memberRow, member.row, entry, valueNode, trigger, memberRow),
+            });
+            memberRow.append(control);
+        }
+        else if (hasNativeEffort) {
+            if (member.effortText) {
+                memberRow.append((0, theme_and_dom_1.element)('span', 'agy-group-member-effort', member.effortText));
+            }
+            const trigger = (0, theme_and_dom_1.element)('button', 'agy-reasoning-trigger no-focus-ring');
+            (0, i18n_1.bindUiAttribute)(trigger, 'aria-label', member.effortText
+                ? (0, i18n_1.message)('picker.thinkingEffortFor', { model: member.displayName, effort: member.effortText })
+                : (0, i18n_1.message)('picker.thinkingEffortForTitle', { model: member.displayName }));
+            attachMemberEffortCascade(memberRow, {
+                host: memberRow,
+                trigger,
+                selected: member.selected,
+                onOpen: (focusOption) => opts.onOpenMemberNativeEffort(memberRow, member.row, member.displayName, trigger, focusOption, memberRow),
+                onToggle: () => opts.onToggleMemberNativeEffort(memberRow, member.row, member.displayName, trigger, memberRow),
+            });
+        }
+        else {
+            if (member.effortText) {
+                memberRow.append((0, theme_and_dom_1.element)('span', 'agy-group-member-effort', member.effortText));
+            }
+            if (member.selected) {
+                const trailing = (0, theme_and_dom_1.element)('span', 'agy-group-member-trailing');
+                const checkWrap = (0, theme_and_dom_1.element)('span', 'agy-group-member-check');
+                checkWrap.setAttribute('aria-hidden', 'true');
+                checkWrap.append((0, theme_and_dom_1.createCheckIcon)(menu));
+                trailing.append(checkWrap);
+                memberRow.append(trailing);
+            }
+            memberRow.addEventListener('mouseenter', () => {
+                cancelHoverClose();
+                cancelMemberHover();
+                if (opts.isReasoningPanelActiveForFlyout(undefined, true) && !opts.isSavingReasoning()) {
+                    opts.onCloseReasoningPanel(false);
+                }
+            });
+        }
+        const selectMember = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (opts.isSavingReasoning())
+                return;
+            if (member.memberKey) {
+                const canonical = (0, theme_and_dom_1.canonicalPickerMemberKey)(member.memberKey);
+                rememberGroupLastUsed(groupId, canonical);
+                pendingSelectedByGroup.set(groupId, canonical);
+                const bucket = liveGroupMembers.get(groupId);
+                if (bucket && groupRowElements.get(groupId)?.isConnected) {
+                    renderOrUpdateGroupRow(bucket.group, bucket.members);
+                }
+            }
+            const realRow = member.row;
+            closeFlyout(false);
+            if (realRow.isConnected) {
+                realRow.click();
+            }
+        };
+        memberRow.addEventListener('click', selectMember);
+        memberRow.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                selectMember(e);
+            }
+        });
+        applyFallbackRowTokens(memberRow, member.selected);
+        return memberRow;
+    };
+    const openFlyout = (groupId, focusFirstMember) => {
+        if (disposed || opts.isSavingReasoning())
+            return;
+        cancelHoverOpen();
+        cancelHoverClose();
+        const bucket = liveGroupMembers.get(groupId);
+        const groupRow = groupRowElements.get(groupId);
+        if (!bucket || !bucket.members.length || !groupRow || !groupRow.isConnected)
+            return;
+        const nextSig = computeMembersSignature(bucket.group, bucket.members);
+        if (activeFlyout && activeFlyout.groupId === groupId && activeFlyout.signature === nextSig) {
+            positionFlyout(activeFlyout.panel, groupRow);
+            if (focusFirstMember) {
+                const items = Array.from(activeFlyout.panel.querySelectorAll('.agy-picker-group-member'));
+                const selected = items.find((el) => el.getAttribute('aria-checked') === 'true') || items[0];
+                selected?.focus({ preventScroll: true });
+            }
+            return;
+        }
+        closeFlyout(false);
+        const panel = (0, theme_and_dom_1.element)('div', 'agy-overlay surface-glass animate-slideIn agy-picker-group-panel');
+        (0, i18n_1.protectUiRoot)(panel);
+        panel.style.position = 'fixed';
+        panel.setAttribute('role', 'menu');
+        panel.setAttribute('data-open', '');
+        (0, i18n_1.bindUiAttribute)(panel, 'aria-label', (0, i18n_1.message)('groups.pickerMenuAria', { group: bucket.group.name }));
+        panel.dataset.agyPickerGroupId = groupId;
+        const prefersReducedMotion = Boolean(typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        if (prefersReducedMotion) {
+            panel.setAttribute('data-instant', '');
+        }
+        else {
+            panel.setAttribute('data-starting-style', '');
+        }
+        const popoverPanel = panel;
+        const showPopover = typeof popoverPanel.showPopover === 'function' ? popoverPanel.showPopover.bind(popoverPanel) : undefined;
+        if (showPopover) {
+            panel.setAttribute('popover', 'manual');
+        }
+        for (const evt of ['pointerdown', 'mousedown', 'mouseup', 'click']) {
+            panel.addEventListener(evt, (e) => e.stopPropagation());
+        }
+        panel.addEventListener('mouseenter', cancelHoverClose);
+        panel.addEventListener('mouseleave', (e) => scheduleHoverClose(e.relatedTarget));
+        const memberNodes = [];
+        for (const member of bucket.members) {
+            const memberRow = buildMemberRow(groupId, member);
+            memberNodes.push(memberRow);
+            panel.append(memberRow);
+        }
+        panel.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' || e.key === 'ArrowLeft') {
+                e.preventDefault();
+                e.stopPropagation();
+                closeFlyout(true);
+                return;
+            }
+            if ((e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') && memberNodes.length) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.key === 'Home') {
+                    memberNodes[0]?.focus({ preventScroll: true });
+                    return;
+                }
+                if (e.key === 'End') {
+                    memberNodes[memberNodes.length - 1]?.focus({ preventScroll: true });
+                    return;
+                }
+                const active = document.activeElement instanceof HTMLElement
+                    ? document.activeElement.closest('.agy-picker-group-member')
+                    : null;
+                const idx = active ? memberNodes.indexOf(active) : -1;
+                const delta = e.key === 'ArrowDown' ? 1 : -1;
+                const nextIdx = idx < 0 ? 0 : (idx + delta + memberNodes.length) % memberNodes.length;
+                memberNodes[nextIdx]?.focus({ preventScroll: true });
+            }
+        });
+        if (showPopover) {
+            menu.append(panel);
+        }
+        else {
+            (document.body || menu).append(panel);
+        }
+        applyFallbackPanelTokens(panel);
+        if (showPopover) {
+            try {
+                showPopover();
+            }
+            catch {
+                panel.removeAttribute('popover');
+                if (document.body && panel.parentElement !== document.body) {
+                    document.body.append(panel);
+                }
+            }
+        }
+        if (panel.parentElement === document.body) {
+            (0, theme_and_dom_1.ensureBodyPanelZIndex)(menu, panel);
+        }
+        positionFlyout(panel, groupRow);
+        groupRow.setAttribute('aria-expanded', 'true');
+        groupRow.dataset.open = 'true';
+        activeFlyout = { groupId, groupRow, panel, signature: nextSig };
+        if (!prefersReducedMotion) {
+            void panel.offsetWidth;
+            if (typeof window.requestAnimationFrame === 'function') {
+                cancelEnterAnimation();
+                enterFrameOuter = window.requestAnimationFrame(() => {
+                    enterFrameOuter = undefined;
+                    if (disposed || activeFlyout?.panel !== panel || !panel.isConnected)
+                        return;
+                    enterFrameInner = window.requestAnimationFrame(() => {
+                        enterFrameInner = undefined;
+                        if (disposed || activeFlyout?.panel !== panel || !panel.isConnected)
+                            return;
+                        panel.removeAttribute('data-starting-style');
+                    });
+                });
+            }
+            else {
+                panel.removeAttribute('data-starting-style');
+            }
+        }
+        if (focusFirstMember) {
+            const initial = memberNodes.find((el) => el.getAttribute('aria-checked') === 'true') || memberNodes[0];
+            initial?.focus({ preventScroll: true });
+        }
+    };
+    const renderOrUpdateGroupRow = (group, members) => {
+        const activeMember = members.find((m) => m.selected);
+        const activeCanonical = activeMember?.memberKey ? (0, theme_and_dom_1.canonicalPickerMemberKey)(activeMember.memberKey) : '';
+        const prevObservedActive = lastObservedActiveByGroup.get(group.id) || '';
+        if (activeCanonical) {
+            if (activeCanonical !== prevObservedActive) {
+                lastObservedActiveByGroup.set(group.id, activeCanonical);
+                pendingSelectedByGroup.delete(group.id);
+                rememberGroupLastUsed(group.id, activeCanonical);
+            }
+        }
+        else if (prevObservedActive) {
+            lastObservedActiveByGroup.delete(group.id);
+            pendingSelectedByGroup.delete(group.id);
+        }
+        const pendingKey = pendingSelectedByGroup.get(group.id);
+        const pendingMember = pendingKey
+            ? members.find((m) => Boolean(m.memberKey && (0, theme_and_dom_1.canonicalPickerMemberKey)(m.memberKey) === pendingKey))
+            : undefined;
+        const lastUsedKey = lastUsedByGroup[group.id];
+        const lastUsedMember = !activeMember && !pendingMember && lastUsedKey
+            ? members.find((m) => Boolean(m.memberKey && (0, theme_and_dom_1.canonicalPickerMemberKey)(m.memberKey) === lastUsedKey))
+            : undefined;
+        const summaryMember = pendingMember || activeMember || lastUsedMember || members[0];
+        const summaryText = summaryMember
+            ? summaryMember.effortText
+                ? `${summaryMember.displayName} ${summaryMember.effortText}`
+                : summaryMember.displayName
+            : '';
+        const iconId = (0, theme_and_dom_1.normalizePickerGroupIcon)(group.icon);
+        const colorId = (0, theme_and_dom_1.normalizePickerGroupColor)(group.color);
+        const isSelected = Boolean(activeMember);
+        const renderKey = `${group.name}|${iconId}|${colorId}|${summaryText}|${isSelected ? '1' : '0'}`;
+        let groupRow = groupRowElements.get(group.id);
+        if (!groupRow) {
+            groupRow = (0, theme_and_dom_1.element)('div', 'agy-overlay-item agy-picker-group-row no-focus-ring');
+            (0, i18n_1.protectUiRoot)(groupRow);
+            groupRow.setAttribute('role', 'menuitem');
+            groupRow.tabIndex = 0;
+            groupRow.setAttribute('aria-haspopup', 'menu');
+            groupRow.setAttribute('aria-expanded', 'false');
+            groupRow.dataset.agyPickerGroupId = group.id;
+            const onPointerDown = (e) => e.stopPropagation();
+            const onClick = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (opts.isSavingReasoning())
+                    return;
+                if (activeFlyout?.groupId === group.id) {
+                    closeFlyout(false);
+                }
+                else {
+                    openFlyout(group.id, false);
+                }
+            };
+            const onMouseEnter = () => {
+                cancelHoverClose();
+                if (opts.isSavingReasoning())
+                    return;
+                if (activeFlyout?.groupId === group.id) {
+                    cancelHoverOpen();
+                    return;
+                }
+                if (hoverOpenGroupId === group.id && hoverOpenTimer !== undefined)
+                    return;
+                cancelHoverOpen();
+                hoverOpenGroupId = group.id;
+                hoverOpenTimer = setTimeout(() => {
+                    hoverOpenTimer = undefined;
+                    hoverOpenGroupId = undefined;
+                    if (disposed || opts.isSavingReasoning() || !groupRow?.isConnected || !pickerVisible(menu))
+                        return;
+                    openFlyout(group.id, false);
+                }, GROUP_HOVER_OPEN_DELAY_MS);
+            };
+            const onMouseLeave = (e) => {
+                if (hoverOpenGroupId === group.id)
+                    cancelHoverOpen();
+                if (activeFlyout?.groupId === group.id)
+                    scheduleHoverClose(e.relatedTarget);
+            };
+            const onKeyDown = (e) => {
+                if (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    openFlyout(group.id, true);
+                }
+                else if ((e.key === 'Escape' || e.key === 'ArrowLeft') && activeFlyout?.groupId === group.id) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    closeFlyout(true);
+                }
+            };
+            groupRow.addEventListener('pointerdown', onPointerDown);
+            groupRow.addEventListener('mousedown', onPointerDown);
+            groupRow.addEventListener('click', onClick);
+            groupRow.addEventListener('mouseenter', onMouseEnter);
+            groupRow.addEventListener('mouseleave', onMouseLeave);
+            groupRow.addEventListener('keydown', onKeyDown);
+            groupRowElements.set(group.id, groupRow);
+            groupRowDisposers.set(group.id, () => {
+                groupRow?.removeEventListener('pointerdown', onPointerDown);
+                groupRow?.removeEventListener('mousedown', onPointerDown);
+                groupRow?.removeEventListener('click', onClick);
+                groupRow?.removeEventListener('mouseenter', onMouseEnter);
+                groupRow?.removeEventListener('mouseleave', onMouseLeave);
+                groupRow?.removeEventListener('keydown', onKeyDown);
+                groupRow?.remove();
+            });
+        }
+        if (groupRow.dataset.agyRenderKey !== renderKey) {
+            groupRow.dataset.agyRenderKey = renderKey;
+            if (isSelected)
+                groupRow.dataset.selected = 'true';
+            else
+                delete groupRow.dataset.selected;
+            const children = [
+                (0, theme_and_dom_1.createPickerGroupIconWrap)(iconId, '', colorId),
+                (0, theme_and_dom_1.element)('span', 'agy-group-row-name', group.name),
+            ];
+            if (summaryText) {
+                children.push((0, theme_and_dom_1.element)('span', 'agy-group-row-summary', summaryText));
+            }
+            const chevronWrap = (0, theme_and_dom_1.element)('span', 'agy-group-row-chevron');
+            chevronWrap.setAttribute('aria-hidden', 'true');
+            chevronWrap.append((0, theme_and_dom_1.createChevronIcon)(menu));
+            children.push(chevronWrap);
+            groupRow.replaceChildren(...children);
+            applyFallbackRowTokens(groupRow, isSelected);
+        }
+        return groupRow;
+    };
+    const removeAllGroupRows = () => {
+        closeFlyout(false);
+        for (const dispose of groupRowDisposers.values())
+            dispose();
+        groupRowDisposers.clear();
+        groupRowElements.clear();
+    };
+    const sync = (query, realRows, matchedCustomRows, modelsLoaded = true) => {
+        if (disposed)
+            return;
+        const classified = classifyPrimaryMenuRows(realRows, matchedCustomRows, state.providersCache, modelsLoaded);
+        // Observe confirmed built-in models for the Management Modal checklist (persisted to localStorage).
+        // Never mutate state.knownNativeLabels here (matchPickerRows owns that), and require positive native
+        // evidence + loaded custom models so unloaded custom rows can never poison localStorage.
+        if (modelsLoaded) {
+            const discoveredNativeLabels = [];
+            for (const item of classified) {
+                if (item.kind === 'builtin' && item.positiveNative && item.memberKey?.startsWith('native:')) {
+                    discoveredNativeLabels.push(item.memberKey.slice('native:'.length));
+                }
+            }
+            if (discoveredNativeLabels.length) {
+                (0, theme_and_dom_1.recordKnownNativeModels)(discoveredNativeLabels);
+            }
+        }
+        rowToGroup.clear();
+        rowToMember.clear();
+        liveGroupMembers = new Map();
+        if (!config.groups.length || !classified.length) {
+            removeAllGroupRows();
+            return;
+        }
+        // Build canonical memberKey -> group lookup (case-insensitive for native:, exact for custom:).
+        const memberToGroup = new Map();
+        for (const group of config.groups) {
+            for (const memberKey of group.members) {
+                const canonical = (0, theme_and_dom_1.canonicalPickerMemberKey)(memberKey);
+                if (!memberToGroup.has(canonical)) {
+                    memberToGroup.set(canonical, group);
+                }
+            }
+        }
+        // Index classified rows by canonical memberKey so we preserve configured member order inside flyouts.
+        const classifiedByKey = new Map();
+        for (const item of classified) {
+            if (!item.memberKey)
+                continue;
+            const canonical = (0, theme_and_dom_1.canonicalPickerMemberKey)(item.memberKey);
+            const group = memberToGroup.get(canonical);
+            if (group) {
+                rowToGroup.set(item.row, group);
+                rowToMember.set(item.row, { groupId: group.id, memberKey: canonical });
+                if (!classifiedByKey.has(canonical)) {
+                    classifiedByKey.set(canonical, item);
+                }
+            }
+        }
+        const activeGroups = [];
+        for (const group of config.groups) {
+            const members = [];
+            for (const key of group.members) {
+                const found = classifiedByKey.get((0, theme_and_dom_1.canonicalPickerMemberKey)(key));
+                if (found)
+                    members.push(found);
+            }
+            if (members.length) {
+                liveGroupMembers.set(group.id, { group, members });
+                activeGroups.push({ group, members });
+            }
+        }
+        // During active search, hide group rows so flat search results show real clickable member rows.
+        if (query || !activeGroups.length) {
+            removeAllGroupRows();
+            return;
+        }
+        // Remove stale group rows no longer active.
+        const activeIds = new Set(activeGroups.map((entry) => entry.group.id));
+        for (const [id, dispose] of Array.from(groupRowDisposers.entries())) {
+            if (!activeIds.has(id)) {
+                if (activeFlyout?.groupId === id)
+                    closeFlyout(false);
+                dispose();
+                groupRowDisposers.delete(id);
+                groupRowElements.delete(id);
+            }
+        }
+        // Determine exact placement anchor:
+        // Strictly AFTER last ungrouped built-in/Orchestrator row, and BEFORE first ungrouped custom row.
+        // Never let unmatched plain rows after custom rows or footer agent rows (Main Agent) drag groups downward.
+        const rowsContainer = classified[0].row.parentElement || menu;
+        const hasAnyPositiveNative = classified.some((item) => item.row.parentElement === rowsContainer && item.kind === 'builtin' && item.positiveNative);
+        let lastUngroupedBuiltin = null;
+        let firstUngroupedCustom = null;
+        for (const item of classified) {
+            if (item.row.parentElement !== rowsContainer)
+                continue;
+            if (rowToGroup.has(item.row))
+                continue;
+            if (item.kind === 'custom') {
+                if (!firstUngroupedCustom)
+                    firstUngroupedCustom = item.row;
+            }
+            else if (item.kind === 'builtin') {
+                if (!firstUngroupedCustom && (item.positiveNative || !hasAnyPositiveNative)) {
+                    lastUngroupedBuiltin = item.row;
+                }
+            }
+            else if (item.kind === 'role') {
+                if (!firstUngroupedCustom && !isFooterAgentRow(item.row)) {
+                    lastUngroupedBuiltin = item.row;
+                }
+            }
+        }
+        const desiredNodes = activeGroups.map(({ group, members }) => renderOrUpdateGroupRow(group, members));
+        // Anchor insertion: strictly idempotent in BOTH branches so focused group rows never lose focus.
+        let alreadyInOrder = true;
+        if (lastUngroupedBuiltin) {
+            let cursor = lastUngroupedBuiltin.nextSibling;
+            for (const node of desiredNodes) {
+                if (cursor !== node) {
+                    alreadyInOrder = false;
+                    break;
+                }
+                cursor = cursor.nextSibling;
+            }
+        }
+        else {
+            const refNode = firstUngroupedCustom || classified[0].row;
+            let cursor = refNode ? refNode.previousSibling : rowsContainer.lastChild;
+            for (let i = desiredNodes.length - 1; i >= 0; i--) {
+                if (cursor !== desiredNodes[i]) {
+                    alreadyInOrder = false;
+                    break;
+                }
+                cursor = cursor.previousSibling;
+            }
+        }
+        if (!alreadyInOrder) {
+            if (lastUngroupedBuiltin) {
+                let prev = lastUngroupedBuiltin;
+                for (const node of desiredNodes) {
+                    if (prev.nextSibling !== node) {
+                        prev.after(node);
+                    }
+                    prev = node;
+                }
+            }
+            else {
+                const refNode = firstUngroupedCustom || classified[0].row;
+                for (const node of desiredNodes) {
+                    rowsContainer.insertBefore(node, refNode);
+                }
+            }
+        }
+        if (activeFlyout) {
+            const activeBucket = liveGroupMembers.get(activeFlyout.groupId);
+            if (!activeBucket || !activeFlyout.groupRow.isConnected) {
+                closeFlyout(false);
+            }
+            else {
+                const nextSig = computeMembersSignature(activeBucket.group, activeBucket.members);
+                if (nextSig !== activeFlyout.signature && !opts.isReasoningPanelActiveForFlyout(undefined, true)) {
+                    openFlyout(activeFlyout.groupId, false);
+                }
+                else {
+                    positionFlyout(activeFlyout.panel, activeFlyout.groupRow);
+                }
+            }
+        }
+    };
+    const onDocumentPointerDown = (e) => {
+        if (opts.isSavingReasoning() || opts.isSuppressingProxyEvents())
+            return;
+        const target = e.target instanceof Node ? e.target : null;
+        if (hoverOpenGroupId && (!target || !groupRowElements.get(hoverOpenGroupId)?.contains(target))) {
+            cancelHoverOpen();
+        }
+        if (!activeFlyout)
+            return;
+        if (target &&
+            (activeFlyout.panel.contains(target) ||
+                activeFlyout.groupRow.contains(target) ||
+                opts.isReasoningPanelActiveForFlyout(target))) {
+            return;
+        }
+        closeFlyout(false);
+    };
+    const onMenuMouseOver = (e) => {
+        if (opts.isSavingReasoning())
+            return;
+        const target = e.target instanceof HTMLElement ? e.target : null;
+        if (!target)
+            return;
+        const otherItem = target.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]');
+        if (hoverOpenGroupId &&
+            otherItem &&
+            otherItem !== groupRowElements.get(hoverOpenGroupId) &&
+            !groupRowElements.get(hoverOpenGroupId)?.contains(target)) {
+            cancelHoverOpen();
+        }
+        if (!activeFlyout)
+            return;
+        if (activeFlyout.panel.contains(target) ||
+            activeFlyout.groupRow.contains(target) ||
+            opts.isReasoningPanelActiveForFlyout(target)) {
+            return;
+        }
+        if (otherItem && otherItem !== activeFlyout.groupRow) {
+            closeFlyout(false);
+        }
+    };
+    const rememberRowSelection = (realRow) => {
+        const entry = rowToMember.get(realRow);
+        if (!entry)
+            return;
+        rememberGroupLastUsed(entry.groupId, entry.memberKey);
+        pendingSelectedByGroup.set(entry.groupId, entry.memberKey);
+        const bucket = liveGroupMembers.get(entry.groupId);
+        if (bucket && groupRowElements.get(entry.groupId)?.isConnected) {
+            renderOrUpdateGroupRow(bucket.group, bucket.members);
+        }
+    };
+    const onMenuClickCapture = (e) => {
+        const target = e.target instanceof Element ? e.target : null;
+        if (!target ||
+            target.closest('.agy-picker-group-row, .agy-picker-group-panel, .agy-reasoning-control, .agy-reasoning-panel')) {
+            return;
+        }
+        const row = target.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]');
+        if (row && rowToMember.has(row)) {
+            rememberRowSelection(row);
+        }
+    };
+    menu.addEventListener('click', onMenuClickCapture, true);
+    menu.addEventListener('mouseover', onMenuMouseOver);
+    document.addEventListener('pointerdown', onDocumentPointerDown);
+    return {
+        sync,
+        getRowGroup: (row) => rowToGroup.get(row),
+        rememberRowSelection,
+        setGroups: (next) => {
+            config = next;
+        },
+        closeFlyout,
+        scheduleHoverClose,
+        isInsideFlyout: (node) => Boolean(node && activeFlyout?.panel.contains(node)),
+        isActiveGroupRow: (node) => Boolean(node && activeFlyout?.groupRow.contains(node)),
+        repositionFlyout: () => {
+            if (!activeFlyout)
+                return;
+            if (!activeFlyout.groupRow.isConnected || !pickerVisible(activeFlyout.groupRow) || !pickerVisible(menu)) {
+                closeFlyout(false);
+                return;
+            }
+            positionFlyout(activeFlyout.panel, activeFlyout.groupRow);
+        },
+        getVisibleGroupRows: () => Array.from(groupRowElements.values()).filter((el) => el.isConnected && pickerVisible(el)),
+        cleanup: () => {
+            disposed = true;
+            menu.removeEventListener('click', onMenuClickCapture, true);
+            menu.removeEventListener('mouseover', onMenuMouseOver);
+            document.removeEventListener('pointerdown', onDocumentPointerDown);
+            removeAllGroupRows();
+            rowToGroup.clear();
+            rowToMember.clear();
+            lastObservedActiveByGroup.clear();
+            pendingSelectedByGroup.clear();
+            liveGroupMembers.clear();
+        },
     };
 }
   },
@@ -8929,6 +12096,7 @@ exports.createPickerObserver = createPickerObserver;
 /** Settings section mount, model picker search/reasoning-effort overlay, trigger badge sync, and MutationObserver. */
 const types_1 = __load("./types");
 const theme_and_dom_1 = __load("./theme-and-dom");
+const picker_groups_menu_1 = __load("./picker-groups-menu");
 const host_dom_labels_1 = __load("./host-dom-labels");
 const i18n_1 = __load("./i18n");
 const APPLY_SCOPE_RANK = {
@@ -10081,11 +13249,14 @@ function createPickerObserver(state) {
         });
         restartBtn.id = 'agy-restart-runtime';
         (0, theme_and_dom_1.attachTooltip)(restartBtn, (0, i18n_1.message)('settings.restartTooltip'));
+        const manageGroupsBtn = (0, theme_and_dom_1.button)((0, i18n_1.message)('settings.modelGroups'), () => state.onOpenPickerGroups(), undefined, false, 'sm');
+        manageGroupsBtn.id = 'agy-manage-groups';
+        (0, theme_and_dom_1.attachTooltip)(manageGroupsBtn, (0, i18n_1.message)('settings.modelGroupsTooltip'));
         const addModel = (0, theme_and_dom_1.button)((0, i18n_1.message)('settings.addModel'), () => state.onOpenModelModal(), undefined, true);
         addModel.id = 'agy-add-model';
         (0, theme_and_dom_1.attachTooltip)(addModel, (0, i18n_1.message)('settings.addModelTooltip'));
         const headerActions = (0, theme_and_dom_1.element)('div', 'agy-actions');
-        headerActions.append(restartBtn, addModel);
+        headerActions.append(restartBtn, manageGroupsBtn, addModel);
         header.append((0, theme_and_dom_1.element)('h2', '', (0, i18n_1.message)('settings.title')), headerActions);
         const sectionHeader = (0, theme_and_dom_1.element)('div', 'agy-section-header');
         sectionHeader.append(header, (0, theme_and_dom_1.element)('p', 'agy-section-subtitle', (0, i18n_1.message)('settings.subtitle')));
@@ -10232,9 +13403,6 @@ function createPickerObserver(state) {
         scheduleAutoUpdateCheck(updateBanner);
         void state.onRenderCustomModelsList();
     }
-    const NATIVE_EFFORT_WORD_RE = /^(?:Minimal|Low|Medium|High|Extra\s+High|Extra|XHigh|Max|Ultra|Off)$/i;
-    const ROLE_SUBMENU_LABEL_RE = /^(?:Orchestrator|Executor|Main\s+Agent|Subagent)$/i;
-    const ROLE_SUBMENU_PREFIX_RE = /^(?:[Oo]rchestrator|[Ee]xecutor|[Mm]ain\s+[Aa]gent|[Ss]ubagent)(?:\b|[A-Z0-9])/;
     const MAX_ROW_LEAF_DEPTH = 16;
     const HOVER_OPEN_DELAY_MS = 100;
     let pickerSearch;
@@ -10244,10 +13412,172 @@ function createPickerObserver(state) {
     let reasoningSaveSeq = 0;
     let modelsCacheEpoch = 0;
     let inFlightModelsFetch;
+    let pickerGroupsCacheTs = 0;
+    let pickerGroupsEpoch = 0;
+    let inFlightGroupsFetch;
     const GATEWAY_SYNC_COOLDOWN_MS = 15000;
     let lastGatewaySyncAttemptAt = 0;
     let inFlightGatewaySync;
+    let settingsNavSeq = 0;
+    let settingsNavTimer;
+    let settingsNavPollTimer;
     let pageDisposed = false;
+    function cancelSettingsNavigation() {
+        if (settingsNavTimer !== undefined) {
+            clearTimeout(settingsNavTimer);
+            settingsNavTimer = undefined;
+        }
+        if (settingsNavPollTimer !== undefined) {
+            clearTimeout(settingsNavPollTimer);
+            settingsNavPollTimer = undefined;
+        }
+    }
+    const UNTRUSTED_HOST_NAV_ANCESTOR = '#agy-custom-models-section, #agy-modal-overlay, .agy-modal-overlay, #agy-update-toast, #agy-ui-tooltip, ' +
+        '.agy-reasoning-panel, .agy-picker-group-panel, .agy-picker-settings-btn, [data-agy-powertools-root], ' +
+        '[role="menu"], [role="listbox"], [data-testid="conversation-view"], [data-testid="autoscroll-viewport"], ' +
+        '[data-markdown-root], [data-testid="planner-response-text"], article, [role="article"], [role="log"], pre, code';
+    function isDisabledInteractive(node) {
+        return (node.getAttribute('aria-disabled') === 'true' ||
+            node.hasAttribute('disabled') ||
+            Boolean(node.disabled));
+    }
+    function isSafeSameOriginAnchor(node) {
+        if (node.tagName.toLowerCase() !== 'a')
+            return true;
+        const rawHref = node.getAttribute('href')?.trim() || '';
+        if (!rawHref || rawHref.startsWith('#'))
+            return true;
+        try {
+            const parsed = new URL(rawHref, window.location.href);
+            return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.origin === window.location.origin;
+        }
+        catch {
+            return false;
+        }
+    }
+    function clickModelsSettingsNav(root) {
+        const isVisibleNav = (node) => !node.closest(UNTRUSTED_HOST_NAV_ANCESTOR) &&
+            !isDisabledInteractive(node) &&
+            isSafeSameOriginAnchor(node) &&
+            pickerVisible(node);
+        const byTestId = root.querySelector('[data-testid="settings-nav-item-Models"]');
+        if (byTestId && isVisibleNav(byTestId)) {
+            byTestId.click();
+            return true;
+        }
+        const navBtn = Array.from(root.querySelectorAll('button, [role="tab"], [role="menuitem"], a')).find((node) => isVisibleNav(node) && (0, host_dom_labels_1.matchesHostLabel)('modelsUsage', node.textContent));
+        if (navBtn) {
+            navBtn.click();
+            return true;
+        }
+        return false;
+    }
+    function findSidebarSettingsButton() {
+        const isEligible = (node) => !node.closest(`${UNTRUSTED_HOST_NAV_ANCESTOR}, [role="dialog"], .settings-modal-container`) &&
+            !isDisabledInteractive(node) &&
+            isSafeSameOriginAnchor(node) &&
+            pickerVisible(node);
+        const byTestId = Array.from(document.querySelectorAll('[data-testid="settings-button"]')).find(isEligible);
+        if (byTestId)
+            return byTestId;
+        return (Array.from(document.querySelectorAll('button, a')).find((node) => isEligible(node) &&
+            ((0, host_dom_labels_1.matchesHostLabel)('settings', node.getAttribute('aria-label')) ||
+                (0, host_dom_labels_1.matchesHostLabel)('settings', node.textContent))) || null);
+    }
+    function startModelsTabPoll() {
+        let attempts = 0;
+        const poll = () => {
+            settingsNavPollTimer = undefined;
+            if (pageDisposed)
+                return;
+            const root = findSettingsRoot();
+            if (root && (findSettingsMount() || clickModelsSettingsNav(root))) {
+                return;
+            }
+            if (++attempts < 10) {
+                settingsNavPollTimer = setTimeout(poll, 100);
+            }
+        };
+        poll();
+    }
+    function openModelSettingsFromPicker(menu, closeOverlays) {
+        cancelSettingsNavigation();
+        closeOverlays();
+        const existingRoot = findSettingsRoot();
+        if (existingRoot) {
+            try {
+                menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: false, cancelable: true }));
+            }
+            catch {
+                /* ignore synthetic keydown errors */
+            }
+            if (!findSettingsMount()) {
+                clickModelsSettingsNav(existingRoot);
+            }
+            document.getElementById('agy-custom-models-section')?.scrollIntoView?.({ block: 'nearest' });
+            return;
+        }
+        try {
+            menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+        }
+        catch {
+            /* ignore synthetic keydown errors */
+        }
+        const prevHref = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+        const rawPrevState = window.history.state;
+        const prevStateObj = rawPrevState && typeof rawPrevState === 'object' && !Array.isArray(rawPrevState)
+            ? rawPrevState
+            : {};
+        let pushedKey;
+        try {
+            const url = new URL(window.location.href);
+            url.searchParams.set('settingsOpen', 'true');
+            url.searchParams.set('settingsScreen', 'Models');
+            url.searchParams.delete('settingsProjectId');
+            url.searchParams.delete('settingsSection');
+            url.searchParams.delete('settingsLocationId');
+            const nextIndex = typeof prevStateObj.__TSR_index === 'number' ? prevStateObj.__TSR_index + 1 : 1;
+            const key = `agy-ms-${++settingsNavSeq}-${Date.now().toString(36)}`;
+            const nextState = { ...prevStateObj, key, __TSR_key: key, __TSR_index: nextIndex };
+            window.history.pushState(nextState, '', `${url.pathname}${url.search}${url.hash}`);
+            pushedKey = key;
+            const popEvent = typeof PopStateEvent === 'function'
+                ? new PopStateEvent('popstate', { state: nextState })
+                : new Event('popstate');
+            window.dispatchEvent(popEvent);
+        }
+        catch {
+            /* fall through to Tier 2 sidebar Settings click */
+        }
+        settingsNavTimer = setTimeout(() => {
+            settingsNavTimer = undefined;
+            if (pageDisposed)
+                return;
+            const openedRoot = findSettingsRoot();
+            if (openedRoot) {
+                if (!findSettingsMount() && !clickModelsSettingsNav(openedRoot)) {
+                    startModelsTabPoll();
+                }
+                return;
+            }
+            if (pushedKey) {
+                try {
+                    const currentState = window.history.state;
+                    if (currentState && currentState.__TSR_key === pushedKey) {
+                        window.history.replaceState(rawPrevState, '', prevHref);
+                    }
+                }
+                catch {
+                    /* ignore history restore error */
+                }
+            }
+            const settingsBtn = findSidebarSettingsButton();
+            if (!settingsBtn)
+                return;
+            settingsBtn.click();
+            startModelsTabPoll();
+        }, 120);
+    }
     async function maybeSyncGatewayModels() {
         if (pageDisposed || document.hidden)
             return;
@@ -10329,7 +13659,67 @@ function createPickerObserver(state) {
             controller.cleanup();
         }
         secondaryPickers.clear();
-        document.querySelectorAll('.agy-reasoning-panel').forEach((node) => node.remove());
+        document
+            .querySelectorAll('.agy-reasoning-panel, .agy-picker-group-panel')
+            .forEach((node) => node.remove());
+    }
+    function currentCachedPickerGroups() {
+        return state.pickerGroupsConfig?.config || (0, theme_and_dom_1.readPickerGroupsCache)() || { schemaVersion: 1, groups: [] };
+    }
+    function syncPickerGroups(nextConfig) {
+        const config = nextConfig || currentCachedPickerGroups();
+        if (nextConfig) {
+            pickerGroupsCacheTs = Date.now();
+            pickerGroupsEpoch++;
+            inFlightGroupsFetch = undefined;
+            (0, theme_and_dom_1.writePickerGroupsCache)(nextConfig);
+        }
+        if (pickerSearch && pickerVisible(pickerSearch.menu)) {
+            pickerSearch.setGroups(config);
+        }
+    }
+    async function getPickerGroupsForInjection(force = false) {
+        if (!force && pickerGroupsCacheTs > 0 && Date.now() - pickerGroupsCacheTs < 30000 && state.pickerGroupsConfig) {
+            return state.pickerGroupsConfig.config;
+        }
+        if (!force && document.hidden && state.pickerGroupsConfig) {
+            return state.pickerGroupsConfig.config;
+        }
+        if (!force && inFlightGroupsFetch)
+            return inFlightGroupsFetch;
+        const epoch = ++pickerGroupsEpoch;
+        const task = (async () => {
+            try {
+                const payload = await types_1.storageAPI.getPickerGroups();
+                if (payload && typeof payload === 'object' && payload.config && Array.isArray(payload.config.groups)) {
+                    if (epoch === pickerGroupsEpoch) {
+                        state.pickerGroupsConfig = {
+                            success: true,
+                            config: payload.config,
+                            configSource: payload.configSource || 'default',
+                            revision: payload.revision,
+                        };
+                        pickerGroupsCacheTs = Date.now();
+                        (0, theme_and_dom_1.writePickerGroupsCache)(payload.config);
+                        if (pickerSearch && pickerVisible(pickerSearch.menu)) {
+                            pickerSearch.setGroups(payload.config);
+                        }
+                    }
+                    return payload.config;
+                }
+            }
+            catch {
+                /* ignore picker groups load errors */
+            }
+            finally {
+                if (inFlightGroupsFetch === task) {
+                    inFlightGroupsFetch = undefined;
+                }
+            }
+            return currentCachedPickerGroups();
+        })();
+        inFlightGroupsFetch = task;
+        return task;
     }
     function currentCachedEnabledModels() {
         return state.customModelsCache.models.length
@@ -10364,7 +13754,9 @@ function createPickerObserver(state) {
             el.classList.contains('agy-custom-model-icon') ||
             el.classList.contains('agy-trigger-effort') ||
             el.classList.contains('agy-reasoning-control') ||
-            el.classList.contains('agy-reasoning-panel'));
+            el.classList.contains('agy-reasoning-panel') ||
+            el.classList.contains('agy-picker-group-row') ||
+            el.classList.contains('agy-picker-group-panel'));
     }
     function rowLeafLabel(row) {
         const leaves = [];
@@ -10408,7 +13800,7 @@ function createPickerObserver(state) {
         return null;
     }
     function isRowEligibleForReasoning(row, menu) {
-        if (row.closest('.agy-model-search-box, .agy-reasoning-control, .agy-reasoning-panel'))
+        if (row.closest('.agy-model-search-box, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel'))
             return false;
         if (!(0, theme_and_dom_1.isOwnedByMenu)(row, menu))
             return false;
@@ -10420,8 +13812,11 @@ function createPickerObserver(state) {
             return false;
         }
         const hasPopup = row.getAttribute('aria-haspopup');
-        if ((hasPopup && hasPopup !== 'false') || row.hasAttribute('aria-expanded'))
+        if ((hasPopup && hasPopup !== 'false') ||
+            row.hasAttribute('aria-expanded') ||
+            row.querySelector('[data-testid="model-selector-effort-group"]')) {
             return false;
+        }
         return !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', (0, theme_and_dom_1.rowOriginalText)(row));
     }
     function buildUniqueCustomIdMap(enabledModels) {
@@ -10479,6 +13874,40 @@ function createPickerObserver(state) {
         }
         return found;
     }
+    function hasNativeRowLeadingIcon(row) {
+        if (row.querySelector('[data-testid="model-selector-icon"], img[data-icon]'))
+            return true;
+        const scan = (container, depth) => {
+            if (depth > 4)
+                return 'none';
+            for (const node of Array.from(container.childNodes)) {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    if ((node.textContent || '').trim())
+                        return 'text';
+                    continue;
+                }
+                if (!(node instanceof Element))
+                    continue;
+                if (node.classList.contains('agy-custom-model-icon') ||
+                    node.hasAttribute('data-agy-icon-slot') ||
+                    node.classList.contains('agy-reasoning-control') ||
+                    node.classList.contains('agy-reasoning-panel') ||
+                    node.hasAttribute('data-agy-effort-accessory') ||
+                    node.matches('[data-testid="menu-item-check"]') ||
+                    node.classList.contains('ml-auto')) {
+                    continue;
+                }
+                const tag = node.tagName.toLowerCase();
+                if (tag === 'img' || tag === 'svg')
+                    return 'icon';
+                const nested = scan(node, depth + 1);
+                if (nested !== 'none')
+                    return nested;
+            }
+            return 'none';
+        };
+        return scan(row, 0) === 'icon';
+    }
     function matchPickerRows(rows, enabledModels, menu, options = {}) {
         const readOnly = options.readOnly === true;
         const includeNonReasoning = options.includeNonReasoning === true;
@@ -10488,9 +13917,24 @@ function createPickerObserver(state) {
         const recordNativeLabel = (label) => {
             if (readOnly)
                 return;
-            const clean = label?.trim();
-            if (clean && !state.knownNativeLabels.has(clean)) {
+            const clean = label?.replace(/\s+/g, ' ').trim();
+            if (clean &&
+                !(0, theme_and_dom_1.isHostRoleMenuLabel)(clean) &&
+                !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', clean) &&
+                !state.knownNativeLabels.has(clean)) {
                 state.knownNativeLabels.add(clean);
+                learnedNativeLabel = true;
+            }
+        };
+        const recordNativeEffortGroupLabel = (label) => {
+            if (readOnly)
+                return;
+            const clean = label?.replace(/\s+/g, ' ').trim();
+            if (clean &&
+                !(0, theme_and_dom_1.isHostRoleMenuLabel)(clean) &&
+                !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', clean) &&
+                !state.knownNativeEffortGroupLabels.has(clean)) {
+                state.knownNativeEffortGroupLabels.add(clean);
                 learnedNativeLabel = true;
             }
         };
@@ -10503,20 +13947,24 @@ function createPickerObserver(state) {
             }
         };
         for (const row of rows) {
-            if (row.closest('.agy-model-search-box, .agy-reasoning-control, .agy-reasoning-panel'))
+            if (row.closest('.agy-model-search-box, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel'))
                 continue;
             if (!(0, theme_and_dom_1.isOwnedByMenu)(row, menu))
                 continue;
+            if (row.matches('[data-testid="model-selector-orchestrator"], [data-testid="agent-selector-submenu"]')) {
+                continue;
+            }
             const effortGroup = row.querySelector('[data-testid="model-selector-effort-group"]');
             if (effortGroup) {
-                recordNativeLabel(effortGroup.textContent);
+                recordNativeEffortGroupLabel(effortGroup.textContent);
                 continue;
             }
             const hasPopup = row.getAttribute('aria-haspopup');
             if (hasPopup && hasPopup !== 'false') {
                 const label = rowLeafLabel(row);
-                if (label && !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', label))
-                    recordNativeLabel(label);
+                if (label && !(0, theme_and_dom_1.isHostRoleMenuLabel)(label) && !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', label)) {
+                    recordNativeEffortGroupLabel(label);
+                }
             }
         }
         const baseLabelCounts = new Map();
@@ -10554,8 +14002,13 @@ function createPickerObserver(state) {
                 continue;
             }
             const label = rowLeafLabel(row);
-            if (label)
-                unlabeledRows.push([row, label]);
+            if (!label)
+                continue;
+            if (hasNativeRowLeadingIcon(row)) {
+                recordNativeLabel(label);
+                continue;
+            }
+            unlabeledRows.push([row, label]);
         }
         const unlabeledLabelSet = new Set(unlabeledRows.map(([, label]) => label));
         const consumedRows = new Set();
@@ -10713,11 +14166,12 @@ function createPickerObserver(state) {
         for (const node of Array.from(container.querySelectorAll('*'))) {
             if (ownerMenu && !(0, theme_and_dom_1.isOwnedByMenu)(node, ownerMenu))
                 continue;
-            if (node.closest('.agy-model-search-box, .agy-reasoning-control, .agy-reasoning-panel'))
+            if (node.closest('.agy-model-search-box, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel'))
                 continue;
-            if (node.tagName.toLowerCase() === 'svg' || node.children.length > 0)
+            if (node.tagName.toLowerCase() === 'svg' ||
+                Array.from(node.children).some((child) => !child.classList.contains('agy-picker-settings-btn')))
                 continue;
-            const text = (node.textContent || '').trim();
+            const text = (0, theme_and_dom_1.readTextExcluding)(node, (el) => el.classList.contains('agy-picker-settings-btn')).trim();
             if (text)
                 return text;
         }
@@ -10726,7 +14180,10 @@ function createPickerObserver(state) {
     function menuItemRows(menu) {
         return Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"], button')).filter((node) => (0, theme_and_dom_1.isOwnedByMenu)(node, menu) &&
             !node.parentElement?.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]') &&
-            !node.closest('.agy-model-search-box, .agy-reasoning-control, .agy-reasoning-panel, [data-testid="model-selector-view-usage"]') &&
+            !node.closest('.agy-model-search-box, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, ' +
+                '.agy-picker-group-row, .agy-picker-group-panel, ' +
+                '[data-testid="model-selector-view-usage"], [data-testid="model-selector-header-refresh"], ' +
+                '[data-testid="model-selector-add-custom-model"], [data-testid="model-selector-edit-custom-model"]') &&
             !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', (0, theme_and_dom_1.rowOriginalText)(node)));
     }
     function isRoleSelectorTrigger(node) {
@@ -10793,7 +14250,8 @@ function createPickerObserver(state) {
     function isExcludedMenu(candidate) {
         if (!pickerVisible(candidate) ||
             candidate.classList.contains('agy-reasoning-panel') ||
-            Boolean(candidate.closest('#agy-modal-overlay, #agy-custom-models-section, .agy-reasoning-panel'))) {
+            candidate.classList.contains('agy-picker-group-panel') ||
+            Boolean(candidate.closest('#agy-modal-overlay, #agy-custom-models-section, .agy-reasoning-panel, .agy-picker-group-panel'))) {
             return true;
         }
         const ariaLabel = (candidate.getAttribute('aria-label') || '').trim();
@@ -10831,13 +14289,17 @@ function createPickerObserver(state) {
             trigger.getAttribute('aria-controls') === candidate.id) {
             return true;
         }
-        const leaves = Array.from(candidate.querySelectorAll('*')).filter((node) => (0, theme_and_dom_1.isOwnedByMenu)(node, candidate) && !node.children.length);
-        const labels = leaves.map((node) => node.textContent?.trim() || '').filter(Boolean);
+        const leaves = Array.from(candidate.querySelectorAll('*')).filter((node) => (0, theme_and_dom_1.isOwnedByMenu)(node, candidate) &&
+            !node.closest('.agy-picker-settings-btn') &&
+            Array.from(node.children).every((child) => child.classList.contains('agy-picker-settings-btn')));
+        const labels = leaves
+            .map((node) => (0, theme_and_dom_1.readTextExcluding)(node, (el) => el.classList.contains('agy-picker-settings-btn')).trim())
+            .filter(Boolean);
         return (labels.slice(0, 2).some((label) => (0, host_dom_labels_1.matchesHostLabel)('model', label)) &&
             labels.some((label) => (0, host_dom_labels_1.matchesHostLabel)('viewUsage', label)));
     }
     function isRowNativeEffortTrigger(row) {
-        if (row.closest('.agy-reasoning-control, .agy-reasoning-panel'))
+        if (row.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel'))
             return false;
         if (!row.matches('[role="menuitem"], [role="menuitemradio"], [role="option"]'))
             return false;
@@ -10849,14 +14311,14 @@ function createPickerObserver(state) {
         if (row.getAttribute('aria-haspopup') !== 'menu')
             return false;
         const firstLeaf = findFirstMenuLeafText(row);
-        if ((0, host_dom_labels_1.matchesHostLabel)('viewUsage', firstLeaf) || ROLE_SUBMENU_LABEL_RE.test(firstLeaf))
+        if ((0, host_dom_labels_1.matchesHostLabel)('viewUsage', firstLeaf) || (0, theme_and_dom_1.isHostRoleMenuLabel)(firstLeaf))
             return false;
         const text = (0, theme_and_dom_1.rowOriginalText)(row).trim();
-        if ((0, host_dom_labels_1.matchesHostLabel)('viewUsage', text) || ROLE_SUBMENU_LABEL_RE.test(text))
+        if ((0, host_dom_labels_1.matchesHostLabel)('viewUsage', text) || (0, theme_and_dom_1.isHostRoleMenuLabel)(text))
             return false;
         return Array.from(row.querySelectorAll('span, div')).some((el) => !el.children.length &&
             !el.classList.contains('agy-trigger-effort') &&
-            NATIVE_EFFORT_WORD_RE.test((el.textContent || '').trim()));
+            theme_and_dom_1.NATIVE_EFFORT_WORD_RE.test((el.textContent || '').trim()));
     }
     function hasNativeModelEffortRow(menu) {
         const hasEffortGroup = Array.from(menu.querySelectorAll('[data-testid="model-selector-effort-group"]')).some((el) => (0, theme_and_dom_1.isOwnedByMenu)(el, menu) && !el.closest('.agy-reasoning-control, .agy-reasoning-panel'));
@@ -10879,8 +14341,8 @@ function createPickerObserver(state) {
             if (trigger.matches('[data-testid="model-selector-orchestrator"]'))
                 return true;
             if (trigger.matches('[role="menuitem"], [role="menuitemradio"]') &&
-                (ROLE_SUBMENU_LABEL_RE.test(findFirstMenuLeafText(trigger)) ||
-                    ROLE_SUBMENU_PREFIX_RE.test((0, theme_and_dom_1.rowOriginalText)(trigger).trim()))) {
+                ((0, theme_and_dom_1.isHostRoleMenuLabel)(findFirstMenuLeafText(trigger)) ||
+                    theme_and_dom_1.ROLE_SUBMENU_PREFIX_RE.test((0, theme_and_dom_1.rowOriginalText)(trigger).trim()))) {
                 return true;
             }
             if (trigger.matches('[data-testid*="model-selector"]') || isRoleSelectorTrigger(trigger))
@@ -10919,12 +14381,16 @@ function createPickerObserver(state) {
         let disposed = false;
         const fallbackStyleMenu = () => pickerSearch && pickerSearch.menu !== menu && pickerVisible(pickerSearch.menu) ? pickerSearch.menu : undefined;
         const header = Array.from(menu.querySelectorAll('*')).find((node) => (0, theme_and_dom_1.isOwnedByMenu)(node, menu) &&
-            !node.children.length &&
+            !node.closest('.agy-picker-settings-btn') &&
+            Array.from(node.children).every((child) => child.classList.contains('agy-picker-settings-btn')) &&
             !node.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]') &&
-            (0, host_dom_labels_1.matchesHostLabel)('model', node.textContent));
+            (0, host_dom_labels_1.matchesHostLabel)('model', (0, theme_and_dom_1.readTextExcluding)(node, (el) => el.classList.contains('agy-picker-settings-btn'))));
         let box;
         let input;
         let empty;
+        let settingsBtn;
+        let settingsBtnHost;
+        let settingsBtnHostAttr;
         if (includeSearch) {
             box = (0, theme_and_dom_1.element)('div', 'agy-model-search-box');
             (0, i18n_1.protectUiRoot)(box);
@@ -10936,8 +14402,63 @@ function createPickerObserver(state) {
             (0, i18n_1.protectUiRoot)(empty);
             empty.hidden = true;
             box.append(input);
-            (header || menu).insertAdjacentElement(header ? 'afterend' : 'afterbegin', box);
+            const headerContainer = header?.parentElement &&
+                header.parentElement !== menu &&
+                header.parentElement.querySelector('[data-testid="model-selector-header-refresh"]')
+                ? header.parentElement
+                : header;
+            (headerContainer || menu).insertAdjacentElement(headerContainer ? 'afterend' : 'afterbegin', box);
             box.after(empty);
+            menu.querySelectorAll('.agy-picker-settings-btn').forEach((stale) => stale.remove());
+            const refreshBtn = headerContainer?.querySelector('[data-testid="model-selector-header-refresh"]') ||
+                Array.from(menu.querySelectorAll('[data-testid="model-selector-header-refresh"]')).find((el) => (0, theme_and_dom_1.isOwnedByMenu)(el, menu));
+            const canMountBesideRefresh = Boolean(refreshBtn?.parentElement &&
+                refreshBtn.parentElement !== menu &&
+                !refreshBtn.parentElement.hasAttribute('data-tooltip-id'));
+            if (canMountBesideRefresh || header) {
+                settingsBtn = (0, theme_and_dom_1.element)('button', 'agy-picker-settings-btn no-focus-ring');
+                settingsBtn.type = 'button';
+                (0, i18n_1.protectUiRoot)(settingsBtn);
+                (0, i18n_1.bindUiAttribute)(settingsBtn, 'aria-label', (0, i18n_1.message)('picker.openModelSettings'));
+                (0, theme_and_dom_1.attachTooltip)(settingsBtn, (0, i18n_1.message)('picker.openModelSettings'));
+                settingsBtn.append((0, theme_and_dom_1.createSettingsIcon)(14));
+                const activateModelSettings = (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    openModelSettingsFromPicker(menu, () => {
+                        groupsController?.closeFlyout(false);
+                        closeReasoningPanel(false);
+                        (0, theme_and_dom_1.hideUiTooltip)();
+                    });
+                };
+                for (const evt of ['pointerdown', 'mousedown', 'mouseup']) {
+                    settingsBtn.addEventListener(evt, (e) => e.stopPropagation());
+                }
+                settingsBtn.addEventListener('click', activateModelSettings);
+                settingsBtn.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        activateModelSettings(e);
+                    }
+                });
+                if (canMountBesideRefresh && refreshBtn?.parentElement) {
+                    settingsBtnHost = refreshBtn.parentElement;
+                    if (headerContainer && settingsBtnHost !== headerContainer) {
+                        settingsBtnHost.dataset.agyPickerHeaderActions = 'true';
+                        settingsBtnHostAttr = 'actions';
+                    }
+                    else {
+                        settingsBtnHost.dataset.agyPickerHeader = 'inline';
+                        settingsBtnHostAttr = 'inline';
+                    }
+                    refreshBtn.after(settingsBtn);
+                }
+                else if (header) {
+                    settingsBtnHost = header;
+                    settingsBtnHost.dataset.agyPickerHeader = 'solo';
+                    settingsBtnHostAttr = 'solo';
+                    header.append(settingsBtn);
+                }
+            }
         }
         const displays = new Map();
         const items = () => menuItemRows(menu);
@@ -10954,11 +14475,16 @@ function createPickerObserver(state) {
         const cachedModels = currentCachedEnabledModels();
         let pickerModels = cachedModels.length ? cachedModels : null;
         let activePanel = null;
+        let groupsController;
         let hoverOpenTimer;
         let hoverOpenRow;
         let hoverCloseTimer;
         let enterFrameOuter;
         let enterFrameInner;
+        let nativeEffortOpenSeq = 0;
+        let suppressingNativeProxyDepth = 0;
+        let pendingNativeEffort = null;
+        let cancelPendingNativeEffortProxy;
         const rowDisposers = new Map();
         const setTriggerDisabled = (trigger, disabled) => {
             if (trigger instanceof HTMLButtonElement) {
@@ -10982,15 +14508,9 @@ function createPickerObserver(state) {
                 delete trigger.dataset.expanded;
             }
         };
-        const ensureBodyPanelZIndex = (panel) => {
-            let maxZ = 0;
-            for (let node = menu; node && node !== document.body; node = node.parentElement) {
-                const z = Number(window.getComputedStyle(node).zIndex);
-                if (Number.isFinite(z) && z > maxZ)
-                    maxZ = z;
-            }
-            if (maxZ >= 6000)
-                panel.style.zIndex = String(maxZ + 1);
+        const positionReasoningPanel = (panel, row) => {
+            const anchorContainer = row.closest('.agy-picker-group-panel') || menu;
+            (0, theme_and_dom_1.positionAnchoredFlyoutPanel)(anchorContainer, row, panel, 176, 240);
         };
         const cancelHoverOpen = () => {
             if (hoverOpenTimer !== undefined) {
@@ -11096,54 +14616,19 @@ function createPickerObserver(state) {
                 }
             }
         };
-        const positionReasoningPanel = (panel, row) => {
-            const margin = 8;
-            const gap = 0;
-            const menuRect = menu.getBoundingClientRect();
-            const rowRect = row.getBoundingClientRect();
-            const panelRect = panel.getBoundingClientRect();
-            const panelWidth = panel.offsetWidth > 0 ? panel.offsetWidth : panelRect.width > 0 ? panelRect.width : 176;
-            const panelHeight = panel.offsetHeight > 0 ? panel.offsetHeight : panelRect.height > 0 ? panelRect.height : 240;
-            const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 1024;
-            const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 768;
-            const rightX = menuRect.right + gap;
-            const leftX = menuRect.left - gap - panelWidth;
-            let side = 'right';
-            let left = rightX;
-            if (rightX + panelWidth <= viewportWidth - margin) {
-                side = 'right';
-                left = rightX;
-            }
-            else if (leftX >= margin) {
-                side = 'left';
-                left = leftX;
-            }
-            else {
-                side = viewportWidth - menuRect.right >= menuRect.left ? 'right' : 'left';
-                left = Math.max(margin, Math.min(viewportWidth - margin - panelWidth, side === 'right' ? rightX : leftX));
-            }
-            const maxHeight = Math.max(120, viewportHeight - margin * 2);
-            const effectiveHeight = Math.min(panelHeight, maxHeight);
-            const top = Math.max(margin, Math.min(viewportHeight - margin - effectiveHeight, rowRect.top - 5));
-            const nextLeft = `${Math.round(left)}px`;
-            const nextTop = `${Math.round(top)}px`;
-            const nextMaxHeight = `${Math.round(maxHeight)}px`;
-            if (panel.dataset.side !== side)
-                panel.dataset.side = side;
-            if (panel.style.left !== nextLeft)
-                panel.style.left = nextLeft;
-            if (panel.style.top !== nextTop)
-                panel.style.top = nextTop;
-            if (panel.style.maxHeight !== nextMaxHeight)
-                panel.style.maxHeight = nextMaxHeight;
-        };
         const closeReasoningPanel = (restoreFocus = false) => {
             cancelHoverOpen();
             cancelHoverClose();
             cancelEnterAnimation();
+            if (cancelPendingNativeEffortProxy) {
+                const cancelPending = cancelPendingNativeEffortProxy;
+                cancelPendingNativeEffortProxy = undefined;
+                pendingNativeEffort = null;
+                cancelPending();
+            }
             if (!activePanel)
                 return;
-            const { row, trigger, panel, returnFocusTarget } = activePanel;
+            const { row, trigger, panel, returnFocusTarget, onClose } = activePanel;
             activePanel = null;
             delete row.dataset.agyEffortOpen;
             const popoverPanel = panel;
@@ -11157,6 +14642,7 @@ function createPickerObserver(state) {
             }
             panel.remove();
             setTriggerExpanded(trigger, false);
+            onClose?.();
             if (restoreFocus && returnFocusTarget.isConnected)
                 returnFocusTarget.focus({ preventScroll: true });
         };
@@ -11167,6 +14653,7 @@ function createPickerObserver(state) {
             const nextNode = relatedTarget instanceof Node ? relatedTarget : null;
             if (nextNode && (activePanel.panel.contains(nextNode) || activePanel.row.contains(nextNode)))
                 return;
+            const fromGroupFlyout = Boolean(groupsController?.isInsideFlyout(activePanel.row));
             hoverCloseTimer = setTimeout(() => {
                 hoverCloseTimer = undefined;
                 if (!activePanel || savingReasoning)
@@ -11174,9 +14661,14 @@ function createPickerObserver(state) {
                 if (document.activeElement && activePanel.panel.contains(document.activeElement))
                     return;
                 closeReasoningPanel(false);
+                if (fromGroupFlyout &&
+                    !groupsController?.isInsideFlyout(nextNode) &&
+                    !groupsController?.isActiveGroupRow(nextNode)) {
+                    groupsController?.scheduleHoverClose(relatedTarget);
+                }
             }, 160);
         };
-        const saveReasoningEffort = async (modelName, effortValue, row, valueNode, trigger, panel, errorNode) => {
+        const saveReasoningEffort = async (modelName, effortValue, row, valueNode, trigger, panel, errorNode, selectTarget) => {
             if (savingReasoning)
                 return;
             cancelHoverOpen();
@@ -11237,8 +14729,17 @@ function createPickerObserver(state) {
                         (0, theme_and_dom_1.renderReasoningLabel)(valueNode, trigger, updated);
                     const isSameActivePanel = activePanel?.panel === panel;
                     if (isSameActivePanel) {
+                        const clickTarget = selectTarget || row;
                         closeReasoningPanel(false);
-                        if (pickerVisible(menu) && row.isConnected && pickerVisible(row)) {
+                        if (selectTarget) {
+                            groupsController?.rememberRowSelection(clickTarget);
+                            groupsController?.closeFlyout(false);
+                            if (pickerVisible(menu) && clickTarget.isConnected) {
+                                clickTarget.click();
+                            }
+                        }
+                        else if (pickerVisible(menu) && row.isConnected && pickerVisible(row)) {
+                            groupsController?.rememberRowSelection(row);
                             row.click();
                         }
                     }
@@ -11275,32 +14776,21 @@ function createPickerObserver(state) {
                     setTriggerDisabled(trigger, false);
             }
         };
-        const openReasoningPanel = (row, valueNode, trigger, modelName, focusOption, returnFocusTarget) => {
-            if (savingReasoning)
+        const focusActivePanelOption = () => {
+            if (!activePanel)
                 return;
-            cancelHoverOpen();
-            cancelHoverClose();
-            if (activePanel?.row === row) {
-                activePanel.returnFocusTarget = returnFocusTarget;
-                if (focusOption) {
-                    const currentButtons = Array.from(activePanel.panel.querySelectorAll('.agy-reasoning-option'));
-                    const target = currentButtons.find((btn) => btn.getAttribute('aria-checked') === 'true') || currentButtons[0];
-                    target?.focus({ preventScroll: true });
-                }
-                return;
-            }
-            closeAllReasoningPanels(menu);
-            closeReasoningPanel(false);
-            const entry = pickerModels?.find((item) => item.name === modelName);
-            if (!entry)
-                return;
-            const currentEffort = typeof entry.reasoningEffort === 'string' ? entry.reasoningEffort.trim() : '';
+            const currentButtons = Array.from(activePanel.panel.querySelectorAll('.agy-reasoning-option')).filter((btn) => !btn.disabled);
+            const target = currentButtons.find((btn) => btn.getAttribute('aria-checked') === 'true') || currentButtons[0];
+            target?.focus({ preventScroll: true });
+        };
+        const mountGlassEffortPanel = (spec) => {
+            const { row, trigger } = spec;
             const panel = (0, theme_and_dom_1.element)('div', 'agy-overlay surface-glass animate-slideIn agy-reasoning-panel');
             (0, i18n_1.protectUiRoot)(panel);
             panel.style.position = 'fixed';
             panel.setAttribute('role', 'menu');
             panel.setAttribute('data-open', '');
-            (0, i18n_1.bindUiAttribute)(panel, 'aria-label', (0, i18n_1.message)('picker.thinkingEffortForTitle', { model: entry.displayName || entry.name }));
+            (0, i18n_1.bindUiAttribute)(panel, 'aria-label', (0, i18n_1.message)('picker.thinkingEffortForTitle', { model: spec.ariaTitleModel }));
             const prefersReducedMotion = Boolean(typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
             if (prefersReducedMotion) {
                 panel.setAttribute('data-instant', '');
@@ -11319,15 +14809,14 @@ function createPickerObserver(state) {
             panel.addEventListener('mouseenter', cancelHoverClose);
             panel.addEventListener('mouseleave', (e) => scheduleHoverClose(e.relatedTarget));
             const panelHeader = (0, theme_and_dom_1.element)('div', 'agy-reasoning-header');
-            const headerTitle = (0, theme_and_dom_1.element)('span', '', (0, i18n_1.message)('picker.thinkingEffort'));
+            const headerTitle = (0, theme_and_dom_1.element)('span', '', spec.headerTitle);
             const tooltipId = `agy-reasoning-tooltip-${sessionId}`;
             const infoIcon = (0, theme_and_dom_1.element)('button', 'agy-reasoning-info no-focus-ring');
             infoIcon.type = 'button';
             (0, i18n_1.bindUiAttribute)(infoIcon, 'aria-label', (0, i18n_1.message)('picker.aboutThinkingEffort'));
             infoIcon.setAttribute('aria-expanded', 'false');
             infoIcon.setAttribute('aria-describedby', tooltipId);
-            const iconSource = hasNativeModelEffortRow(menu) ? menu : fallbackStyleMenu() || menu;
-            infoIcon.append((0, theme_and_dom_1.createInfoIcon)(iconSource));
+            infoIcon.append(spec.infoIconSvg);
             const infoTooltip = (0, theme_and_dom_1.element)('div', 'agy-overlay surface-glass agy-reasoning-tooltip', (0, i18n_1.message)('picker.thinkingEffortTooltip'));
             infoTooltip.id = tooltipId;
             infoTooltip.setAttribute('role', 'tooltip');
@@ -11374,29 +14863,33 @@ function createPickerObserver(state) {
             });
             panelHeader.append(headerTitle, infoIcon, infoTooltip);
             const optionsWrap = (0, theme_and_dom_1.element)('div', 'agy-reasoning-options');
-            const errorNode = (0, theme_and_dom_1.element)('div', 'agy-reasoning-error');
-            errorNode.setAttribute('role', 'status');
-            errorNode.setAttribute('aria-live', 'polite');
+            const errorNode = spec.includeErrorNode ? (0, theme_and_dom_1.element)('div', 'agy-reasoning-error') : undefined;
+            if (errorNode) {
+                errorNode.setAttribute('role', 'status');
+                errorNode.setAttribute('aria-live', 'polite');
+            }
             const optionButtons = [];
-            for (const [value, caption] of (0, theme_and_dom_1.reasoningUiOptions)(entry, state.providersCache)) {
-                const isSelected = currentEffort === value;
+            for (const opt of spec.options) {
                 const optionButton = (0, theme_and_dom_1.element)('button', 'agy-overlay-item agy-reasoning-option no-focus-ring');
                 optionButton.type = 'button';
                 optionButton.setAttribute('role', 'menuitemradio');
-                optionButton.dataset.effort = value;
-                optionButton.setAttribute('aria-checked', String(isSelected));
-                const optionLabel = value || entry.defaultReasoningEffort ? caption : (0, i18n_1.message)('common.effortDefault');
-                const labelSpan = (0, theme_and_dom_1.element)('span', 'agy-reasoning-option-label', optionLabel);
+                optionButton.dataset.effort = opt.effort;
+                optionButton.setAttribute('aria-checked', String(opt.selected));
+                if (opt.disabled)
+                    optionButton.disabled = true;
+                const labelSpan = (0, theme_and_dom_1.element)('span', 'agy-reasoning-option-label', opt.label);
                 const checkSpan = (0, theme_and_dom_1.element)('span', 'agy-reasoning-check');
                 checkSpan.setAttribute('aria-hidden', 'true');
-                checkSpan.dataset.selected = String(isSelected);
-                if (isSelected)
-                    checkSpan.append((0, theme_and_dom_1.createCheckIcon)(iconSource));
+                checkSpan.dataset.selected = String(opt.selected);
+                if (opt.selected)
+                    checkSpan.append((0, theme_and_dom_1.createCheckIcon)(spec.checkIconSource));
                 optionButton.append(labelSpan, checkSpan);
                 const activate = (e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    void saveReasoningEffort(modelName, value, row, valueNode, trigger, panel, errorNode);
+                    if (opt.disabled)
+                        return;
+                    opt.onSelect({ panel, errorNode });
                 };
                 optionButton.addEventListener('click', activate);
                 optionButton.addEventListener('keydown', (e) => {
@@ -11422,25 +14915,30 @@ function createPickerObserver(state) {
                     closeReasoningPanel(true);
                     return;
                 }
-                if ((e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') &&
-                    optionButtons.length) {
+                const focusable = optionButtons.filter((btn) => !btn.disabled);
+                if ((e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') && focusable.length) {
                     e.preventDefault();
                     e.stopPropagation();
                     if (e.key === 'Home') {
-                        optionButtons[0]?.focus({ preventScroll: true });
+                        focusable[0]?.focus({ preventScroll: true });
                         return;
                     }
                     if (e.key === 'End') {
-                        optionButtons[optionButtons.length - 1]?.focus({ preventScroll: true });
+                        focusable[focusable.length - 1]?.focus({ preventScroll: true });
                         return;
                     }
-                    const currentIndex = optionButtons.indexOf(document.activeElement);
+                    const currentIndex = focusable.indexOf(document.activeElement);
                     const delta = e.key === 'ArrowDown' ? 1 : -1;
-                    const nextIndex = currentIndex < 0 ? 0 : (currentIndex + delta + optionButtons.length) % optionButtons.length;
-                    optionButtons[nextIndex]?.focus({ preventScroll: true });
+                    const nextIndex = currentIndex < 0 ? 0 : (currentIndex + delta + focusable.length) % focusable.length;
+                    focusable[nextIndex]?.focus({ preventScroll: true });
                 }
             });
-            panel.append(panelHeader, optionsWrap, errorNode);
+            if (errorNode) {
+                panel.append(panelHeader, optionsWrap, errorNode);
+            }
+            else {
+                panel.append(panelHeader, optionsWrap);
+            }
             if (showPopover) {
                 menu.append(panel);
             }
@@ -11462,12 +14960,21 @@ function createPickerObserver(state) {
                 }
             }
             if (panel.parentElement === document.body) {
-                ensureBodyPanelZIndex(panel);
+                (0, theme_and_dom_1.ensureBodyPanelZIndex)(menu, panel);
             }
             positionReasoningPanel(panel, row);
             setTriggerExpanded(trigger, true);
             row.dataset.agyEffortOpen = 'true';
-            activePanel = { row, valueNode, trigger, panel, modelName, returnFocusTarget };
+            activePanel = {
+                row,
+                valueNode: spec.valueNode,
+                trigger,
+                panel,
+                modelName: spec.modelName,
+                returnFocusTarget: spec.returnFocusTarget,
+                selectTarget: spec.selectTarget,
+                onClose: spec.onClose,
+            };
             if (!prefersReducedMotion) {
                 void panel.offsetWidth;
                 if (typeof window.requestAnimationFrame === 'function') {
@@ -11488,19 +14995,358 @@ function createPickerObserver(state) {
                     panel.removeAttribute('data-starting-style');
                 }
             }
-            if (focusOption) {
-                const initialFocus = optionButtons.find((btn) => btn.getAttribute('aria-checked') === 'true') || optionButtons[0];
-                initialFocus?.focus({ preventScroll: true });
+            if (spec.focusOption) {
+                focusActivePanelOption();
             }
         };
-        const toggleReasoningPanel = (row, valueNode, trigger, modelName, returnFocusTarget) => {
+        const openReasoningPanel = (row, valueNode, trigger, modelName, focusOption, returnFocusTarget, selectTarget) => {
+            if (savingReasoning)
+                return;
+            cancelHoverOpen();
+            cancelHoverClose();
+            if (activePanel?.row === row) {
+                activePanel.returnFocusTarget = returnFocusTarget;
+                if (focusOption)
+                    focusActivePanelOption();
+                return;
+            }
+            closeAllReasoningPanels(menu);
+            closeReasoningPanel(false);
+            const entry = pickerModels?.find((item) => item.name === modelName);
+            if (!entry)
+                return;
+            const currentEffort = typeof entry.reasoningEffort === 'string' ? entry.reasoningEffort.trim() : '';
+            const iconSource = hasNativeModelEffortRow(menu) ? menu : fallbackStyleMenu() || menu;
+            mountGlassEffortPanel({
+                row,
+                valueNode,
+                trigger,
+                modelName,
+                ariaTitleModel: entry.displayName || entry.name,
+                headerTitle: (0, i18n_1.message)('picker.thinkingEffort'),
+                infoIconSvg: (0, theme_and_dom_1.createInfoIcon)(iconSource),
+                checkIconSource: iconSource,
+                options: (0, theme_and_dom_1.reasoningUiOptions)(entry, state.providersCache).map(([value, caption]) => ({
+                    effort: value,
+                    label: value || entry.defaultReasoningEffort ? caption : (0, i18n_1.message)('common.effortDefault'),
+                    selected: currentEffort === value,
+                    onSelect: ({ panel, errorNode }) => {
+                        if (!errorNode)
+                            return;
+                        void saveReasoningEffort(modelName, value, row, valueNode, trigger, panel, errorNode, selectTarget);
+                    },
+                })),
+                includeErrorNode: true,
+                focusOption,
+                returnFocusTarget,
+                selectTarget,
+            });
+        };
+        const toggleReasoningPanel = (row, valueNode, trigger, modelName, returnFocusTarget, selectTarget) => {
             cancelHoverOpen();
             if (activePanel?.row === row) {
                 activePanel.returnFocusTarget = returnFocusTarget;
                 closeReasoningPanel(true);
                 return;
             }
-            openReasoningPanel(row, valueNode, trigger, modelName, true, returnFocusTarget);
+            openReasoningPanel(row, valueNode, trigger, modelName, true, returnFocusTarget, selectTarget);
+        };
+        const resolveNativeEffortPositioner = (popup) => {
+            const parent = popup.parentElement;
+            if (parent &&
+                parent !== document.body &&
+                parent !== menu &&
+                (parent.style.position === 'fixed' ||
+                    parent.style.position === 'absolute' ||
+                    parent.classList.contains('z-[6000]') ||
+                    parent.hasAttribute('data-side'))) {
+                return parent;
+            }
+            return popup;
+        };
+        const isNativeEffortOptionItem = (node, popup) => (0, theme_and_dom_1.isOwnedByMenu)(node, popup) &&
+            !node.closest('.agy-reasoning-panel, .agy-picker-group-panel') &&
+            Boolean(node.querySelector('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]') || (0, theme_and_dom_1.rowOriginalText)(node).trim());
+        const readNativeEffortOptions = (popup) => {
+            const result = [];
+            const optionNodes = Array.from(popup.querySelectorAll('[role="menuitemradio"], [role="menuitem"], [role="option"]')).filter((node) => isNativeEffortOptionItem(node, popup));
+            for (const opt of optionNodes) {
+                const labelEl = opt.querySelector('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]');
+                const label = (labelEl?.textContent || (0, theme_and_dom_1.rowOriginalText)(opt)).replace(/\s+/g, ' ').trim();
+                if (!label)
+                    continue;
+                const effort = labelEl?.getAttribute('data-effort')?.trim() || label.toLowerCase();
+                const selected = opt.getAttribute('aria-checked') === 'true' ||
+                    opt.getAttribute('aria-selected') === 'true' ||
+                    opt.hasAttribute('data-checked') ||
+                    opt.getAttribute('data-state') === 'checked' ||
+                    opt.classList.contains('text-foreground') ||
+                    Boolean(opt.querySelector('[data-testid="menu-item-check"]'));
+                const disabled = opt.getAttribute('aria-disabled') === 'true' ||
+                    opt.hasAttribute('disabled') ||
+                    opt.getAttribute('data-disabled') === '' ||
+                    opt.getAttribute('data-disabled') === 'true';
+                result.push({ label, effort, selected, disabled, element: opt });
+            }
+            return result;
+        };
+        const findNativeEffortPopup = (realRow, preexistingPopups, onlyLinked = false) => {
+            const isCandidate = (el) => Boolean(el &&
+                el.isConnected &&
+                el !== menu &&
+                !el.classList.contains('agy-reasoning-panel') &&
+                !el.classList.contains('agy-picker-group-panel') &&
+                el.matches('[role="menu"], [role="listbox"]') &&
+                !el.hasAttribute('hidden') &&
+                el.getAttribute('aria-hidden') !== 'true' &&
+                !el.hasAttribute('data-closed') &&
+                el.getAttribute('data-state') !== 'closed');
+            const controlsId = realRow.getAttribute('aria-controls')?.trim();
+            if (controlsId) {
+                for (const id of controlsId.split(/\s+/)) {
+                    const controlled = id ? document.getElementById(id) : null;
+                    if (isCandidate(controlled) && readNativeEffortOptions(controlled).length > 0) {
+                        return controlled;
+                    }
+                }
+            }
+            if (realRow.id) {
+                const byLabelledBy = Array.from(document.querySelectorAll('[role="menu"][aria-labelledby]')).find((el) => isCandidate(el) &&
+                    el.getAttribute('aria-labelledby')?.split(/\s+/).includes(realRow.id) &&
+                    readNativeEffortOptions(el).length > 0);
+                if (byLabelledBy)
+                    return byLabelledBy;
+            }
+            if (onlyLinked)
+                return null;
+            const newlyMounted = Array.from(document.querySelectorAll('[role="menu"], [role="listbox"]')).find((el) => isCandidate(el) &&
+                !preexistingPopups.has(el) &&
+                Boolean(el.querySelector('[data-testid="model-selector-effort-option"], [data-testid="orchestrator-picker-effort"]')) &&
+                readNativeEffortOptions(el).length > 0);
+            return newlyMounted || null;
+        };
+        const closeNativeEffortPopup = (nativePopup, proxyTarget) => {
+            suppressingNativeProxyDepth++;
+            try {
+                if (nativePopup.isConnected) {
+                    nativePopup.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', bubbles: true, cancelable: true }));
+                }
+            }
+            catch {
+                /* ignore synthetic keydown error */
+            }
+            finally {
+                suppressingNativeProxyDepth = Math.max(0, suppressingNativeProxyDepth - 1);
+                if (proxyTarget.dataset.agyNativeEffortProxy === 'hidden') {
+                    delete proxyTarget.dataset.agyNativeEffortProxy;
+                }
+            }
+        };
+        const dispatchNativeEffortOpenTrigger = (realRow, useHoverFallback = false) => {
+            suppressingNativeProxyDepth++;
+            try {
+                if (useHoverFallback) {
+                    realRow.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, cancelable: false }));
+                    realRow.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false, cancelable: false }));
+                    realRow.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: false }));
+                    return;
+                }
+                const pointerDown = typeof PointerEvent === 'function'
+                    ? new PointerEvent('pointerdown', { pointerType: 'touch', button: 0, bubbles: true, cancelable: true })
+                    : (() => {
+                        const ev = new Event('pointerdown', { bubbles: true, cancelable: true });
+                        try {
+                            Object.defineProperty(ev, 'pointerType', { value: 'touch' });
+                            Object.defineProperty(ev, 'button', { value: 0 });
+                        }
+                        catch {
+                            /* ignore non-configurable */
+                        }
+                        return ev;
+                    })();
+                realRow.dispatchEvent(pointerDown);
+                realRow.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+                const pointerCancel = typeof PointerEvent === 'function'
+                    ? new PointerEvent('pointercancel', { pointerType: 'touch', bubbles: true })
+                    : new Event('pointercancel', { bubbles: true });
+                realRow.dispatchEvent(pointerCancel);
+            }
+            catch {
+                /* ignore synthetic trigger error */
+            }
+            finally {
+                suppressingNativeProxyDepth = Math.max(0, suppressingNativeProxyDepth - 1);
+            }
+        };
+        const mountNativeEffortMirrorPanel = (row, realRow, displayName, trigger, focusOption, returnFocusTarget, nativePopup) => {
+            const options = readNativeEffortOptions(nativePopup);
+            const proxyTarget = resolveNativeEffortPositioner(nativePopup);
+            proxyTarget.dataset.agyNativeEffortProxy = 'hidden';
+            if (!options.length) {
+                closeNativeEffortPopup(nativePopup, proxyTarget);
+                return;
+            }
+            const nativeHeaderText = nativePopup
+                .querySelector('[data-testid="model-selector-effort-header"]')
+                ?.textContent?.trim();
+            const iconSource = hasNativeModelEffortRow(menu) ? menu : fallbackStyleMenu() || menu;
+            const nativeEffortInfoIcon = nativePopup.querySelector('[data-testid="model-selector-effort-info"] svg')
+                ? (0, theme_and_dom_1.createInfoIcon)(nativePopup)
+                : null;
+            mountGlassEffortPanel({
+                row,
+                trigger,
+                modelName: `native:${displayName}`,
+                ariaTitleModel: displayName,
+                headerTitle: nativeHeaderText || (0, i18n_1.message)('picker.thinkingEffort'),
+                infoIconSvg: nativeEffortInfoIcon || (0, theme_and_dom_1.createInfoIcon)(iconSource),
+                checkIconSource: iconSource,
+                options: options.map((opt) => ({
+                    effort: opt.effort,
+                    label: opt.label,
+                    selected: opt.selected,
+                    disabled: opt.disabled,
+                    onSelect: () => {
+                        groupsController?.rememberRowSelection(realRow);
+                        if (opt.element.isConnected) {
+                            suppressingNativeProxyDepth++;
+                            try {
+                                opt.element.click();
+                            }
+                            finally {
+                                suppressingNativeProxyDepth = Math.max(0, suppressingNativeProxyDepth - 1);
+                            }
+                        }
+                        closeReasoningPanel(false);
+                        groupsController?.closeFlyout(false);
+                    },
+                })),
+                focusOption,
+                returnFocusTarget,
+                selectTarget: realRow,
+                onClose: () => {
+                    closeNativeEffortPopup(nativePopup, proxyTarget);
+                },
+            });
+        };
+        const openNativeEffortPanel = (row, realRow, displayName, trigger, focusOption, returnFocusTarget) => {
+            if (savingReasoning || disposed || !realRow.isConnected)
+                return;
+            cancelHoverOpen();
+            cancelHoverClose();
+            if (activePanel?.row === row) {
+                activePanel.returnFocusTarget = returnFocusTarget;
+                if (focusOption)
+                    focusActivePanelOption();
+                return;
+            }
+            closeAllReasoningPanels(menu);
+            closeReasoningPanel(false);
+            const openSeq = ++nativeEffortOpenSeq;
+            const preexistingPopups = new Set(Array.from(document.querySelectorAll('[role="menu"], [role="listbox"]')));
+            const alreadyOpen = findNativeEffortPopup(realRow, preexistingPopups, true);
+            if (alreadyOpen) {
+                mountNativeEffortMirrorPanel(row, realRow, displayName, trigger, focusOption, returnFocusTarget, alreadyOpen);
+                return;
+            }
+            let settled = false;
+            let fallbackTimer;
+            let timeoutTimer;
+            let pendingObserver;
+            const attempt = { seq: openSeq, realRow, triggerRow: row };
+            pendingNativeEffort = attempt;
+            const finishPending = (cancelledBeforeMount) => {
+                if (settled)
+                    return;
+                settled = true;
+                pendingObserver?.disconnect();
+                pendingObserver = undefined;
+                if (fallbackTimer !== undefined) {
+                    clearTimeout(fallbackTimer);
+                    fallbackTimer = undefined;
+                }
+                if (timeoutTimer !== undefined) {
+                    clearTimeout(timeoutTimer);
+                    timeoutTimer = undefined;
+                }
+                if (pendingNativeEffort === attempt) {
+                    pendingNativeEffort = null;
+                    cancelPendingNativeEffortProxy = undefined;
+                }
+                if (cancelledBeforeMount && typeof queueMicrotask === 'function') {
+                    queueMicrotask(() => {
+                        if (activePanel?.selectTarget === realRow || pendingNativeEffort?.realRow === realRow)
+                            return;
+                        const stray = findNativeEffortPopup(realRow, preexistingPopups, true) ||
+                            (!activePanel && !pendingNativeEffort ? findNativeEffortPopup(realRow, preexistingPopups, false) : null);
+                        if (stray) {
+                            closeNativeEffortPopup(stray, resolveNativeEffortPositioner(stray));
+                        }
+                    });
+                }
+            };
+            cancelPendingNativeEffortProxy = () => finishPending(true);
+            const tryResolve = () => {
+                if (settled ||
+                    disposed ||
+                    openSeq !== nativeEffortOpenSeq ||
+                    !row.isConnected ||
+                    !realRow.isConnected ||
+                    !pickerVisible(menu)) {
+                    finishPending(true);
+                    return true;
+                }
+                const popup = findNativeEffortPopup(realRow, preexistingPopups);
+                if (!popup)
+                    return false;
+                const proxyTarget = resolveNativeEffortPositioner(popup);
+                proxyTarget.dataset.agyNativeEffortProxy = 'hidden';
+                finishPending(false);
+                mountNativeEffortMirrorPanel(row, realRow, displayName, trigger, focusOption, returnFocusTarget, popup);
+                return true;
+            };
+            pendingObserver = new MutationObserver(() => {
+                tryResolve();
+            });
+            if (document.body) {
+                pendingObserver.observe(document.body, {
+                    childList: true,
+                    subtree: true,
+                    attributes: true,
+                    attributeFilter: ['aria-controls', 'aria-expanded', 'data-open'],
+                });
+            }
+            dispatchNativeEffortOpenTrigger(realRow, false);
+            if (tryResolve())
+                return;
+            fallbackTimer = setTimeout(() => {
+                fallbackTimer = undefined;
+                if (settled)
+                    return;
+                if (disposed ||
+                    openSeq !== nativeEffortOpenSeq ||
+                    !row.isConnected ||
+                    !realRow.isConnected ||
+                    !pickerVisible(menu)) {
+                    finishPending(true);
+                    return;
+                }
+                dispatchNativeEffortOpenTrigger(realRow, true);
+                tryResolve();
+            }, 80);
+            timeoutTimer = setTimeout(() => {
+                timeoutTimer = undefined;
+                finishPending(true);
+            }, 280);
+        };
+        const toggleNativeEffortPanel = (row, realRow, displayName, trigger, returnFocusTarget) => {
+            cancelHoverOpen();
+            if (activePanel?.row === row) {
+                activePanel.returnFocusTarget = returnFocusTarget;
+                closeReasoningPanel(true);
+                return;
+            }
+            openNativeEffortPanel(row, realRow, displayName, trigger, true, returnFocusTarget);
         };
         const sampleStyle = () => {
             const own = (0, theme_and_dom_1.sampleNativeMutedEffortStyle)(menu);
@@ -11772,13 +15618,17 @@ function createPickerObserver(state) {
             if (hoverOpenRow && otherItem && otherItem !== hoverOpenRow && !hoverOpenRow.contains(target)) {
                 cancelHoverOpen();
             }
-            if (!activePanel || activePanel.panel.contains(target) || activePanel.row.contains(target))
+            if (!activePanel ||
+                activePanel.panel.contains(target) ||
+                activePanel.row.contains(target) ||
+                (groupsController?.isInsideFlyout(activePanel.row) && groupsController.isActiveGroupRow(target))) {
                 return;
+            }
             if (otherItem && otherItem !== activePanel.row)
                 closeReasoningPanel(false);
         };
         const onDocumentPointerDown = (e) => {
-            if (savingReasoning)
+            if (savingReasoning || suppressingNativeProxyDepth > 0)
                 return;
             const target = e.target instanceof Node ? e.target : null;
             if (hoverOpenRow && (!target || !hoverOpenRow.contains(target)))
@@ -11790,6 +15640,7 @@ function createPickerObserver(state) {
             closeReasoningPanel(false);
         };
         const onViewportChange = () => {
+            groupsController?.repositionFlyout();
             if (!activePanel)
                 return;
             if (!activePanel.row.isConnected || !pickerVisible(activePanel.row) || !pickerVisible(menu)) {
@@ -11798,6 +15649,43 @@ function createPickerObserver(state) {
             }
             positionReasoningPanel(activePanel.panel, activePanel.row);
         };
+        if (includeSearch) {
+            groupsController = (0, picker_groups_menu_1.createPickerGroupsMenuController)({
+                state,
+                menu,
+                header,
+                initialConfig: currentCachedPickerGroups(),
+                pickerVisible,
+                isReasoningPanelActiveForFlyout: (node, includePending = false) => {
+                    if (node)
+                        return Boolean(activePanel && activePanel.panel.contains(node));
+                    if (activePanel)
+                        return Boolean(activePanel.row.closest('.agy-picker-group-panel'));
+                    if (includePending && pendingNativeEffort) {
+                        return Boolean(pendingNativeEffort.triggerRow.closest('.agy-picker-group-panel'));
+                    }
+                    return false;
+                },
+                isSavingReasoning: () => savingReasoning,
+                isSuppressingProxyEvents: () => suppressingNativeProxyDepth > 0,
+                onCloseReasoningPanel: closeReasoningPanel,
+                onOpenMemberReasoning: (memberRow, realRow, entry, valueNode, trigger, focusOption, returnFocusTarget) => {
+                    openReasoningPanel(memberRow, valueNode, trigger, entry.name, focusOption, returnFocusTarget, realRow);
+                },
+                onToggleMemberReasoning: (memberRow, realRow, entry, valueNode, trigger, returnFocusTarget) => {
+                    toggleReasoningPanel(memberRow, valueNode, trigger, entry.name, returnFocusTarget, realRow);
+                },
+                onOpenMemberNativeEffort: (memberRow, realRow, displayName, trigger, focusOption, returnFocusTarget) => {
+                    openNativeEffortPanel(memberRow, realRow, displayName, trigger, focusOption, returnFocusTarget);
+                },
+                onToggleMemberNativeEffort: (memberRow, realRow, displayName, trigger, returnFocusTarget) => {
+                    toggleNativeEffortPanel(memberRow, realRow, displayName, trigger, returnFocusTarget);
+                },
+                onScheduleReasoningHoverClose: scheduleHoverClose,
+                onCancelReasoningHoverClose: cancelHoverClose,
+                isReasoningOpenForRow: (memberRow) => activePanel?.row === memberRow,
+            });
+        }
         menu.addEventListener('mouseover', onMenuMouseOver);
         document.addEventListener('pointerdown', onDocumentPointerDown);
         window.addEventListener('resize', onViewportChange);
@@ -11809,23 +15697,41 @@ function createPickerObserver(state) {
                 if (!node.isConnected)
                     displays.delete(node);
             }
+            const realRows = items();
+            const query = input ? input.value.trim().toLowerCase() : '';
+            if (groupsController) {
+                const matchedAllCustom = pickerModels
+                    ? matchPickerRows(realRows, pickerModels, menu, { readOnly: true, includeNonReasoning: true })
+                    : new Map();
+                groupsController.sync(query, realRows, matchedAllCustom, pickerModels !== null);
+            }
             if (input && empty) {
-                const query = input.value.trim().toLowerCase();
                 let matches = 0;
-                for (const node of items()) {
-                    const matched = !query || (0, theme_and_dom_1.rowOriginalText)(node).toLowerCase().includes(query);
+                for (const node of realRows) {
+                    const rowGroup = groupsController?.getRowGroup(node);
+                    const matched = !query
+                        ? !rowGroup
+                        : (0, theme_and_dom_1.rowOriginalText)(node).toLowerCase().includes(query) ||
+                            Boolean(rowGroup && rowGroup.name.toLowerCase().includes(query));
                     if (matched) {
+                        delete node.dataset.agyGroupedHidden;
                         if (displays.has(node))
                             restore(node);
                         if (pickerVisible(node))
                             matches++;
                     }
-                    else if (!displays.has(node)) {
-                        displays.set(node, {
-                            value: node.style.getPropertyValue('display'),
-                            priority: node.style.getPropertyPriority('display'),
-                        });
-                        node.style.setProperty('display', 'none', 'important');
+                    else {
+                        if (!query && rowGroup)
+                            node.dataset.agyGroupedHidden = 'true';
+                        else
+                            delete node.dataset.agyGroupedHidden;
+                        if (!displays.has(node)) {
+                            displays.set(node, {
+                                value: node.style.getPropertyValue('display'),
+                                priority: node.style.getPropertyPriority('display'),
+                            });
+                            node.style.setProperty('display', 'none', 'important');
+                        }
                     }
                 }
                 const hidden = !query || matches > 0;
@@ -11860,9 +15766,15 @@ function createPickerObserver(state) {
                 }
                 else if (event.key === 'Enter' || event.key === 'ArrowDown') {
                     event.preventDefault();
-                    const first = items().find((node) => pickerVisible(node) &&
-                        node.getAttribute('aria-disabled') !== 'true' &&
-                        !node.disabled);
+                    const candidates = !searchInput.value.trim() && groupsController
+                        ? Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"], button')).filter((node) => (node.classList.contains('agy-picker-group-row') || items().includes(node)) &&
+                            pickerVisible(node) &&
+                            node.getAttribute('aria-disabled') !== 'true' &&
+                            !node.disabled)
+                        : items().filter((node) => pickerVisible(node) &&
+                            node.getAttribute('aria-disabled') !== 'true' &&
+                            !node.disabled);
+                    const first = candidates[0];
                     if (event.key === 'Enter')
                         first?.click();
                     else
@@ -11874,9 +15786,13 @@ function createPickerObserver(state) {
             if (disposed || !pickerVisible(menu))
                 return;
             pickerModels = models.filter((entry) => entry && entry.enabled !== false);
-            syncReasoningControls(true);
-            if (includeSearch)
-                syncOrchestratorSummaryRow(menu, pickerModels);
+            update();
+        };
+        const setGroups = (nextConfig) => {
+            if (disposed || !pickerVisible(menu) || !groupsController)
+                return;
+            groupsController.setGroups(nextConfig);
+            update();
         };
         const refresh = async () => {
             const models = await getCustomModelsForInjection();
@@ -11890,6 +15806,7 @@ function createPickerObserver(state) {
             includeSearch,
             update,
             setModels,
+            setGroups,
             refresh,
             closePanel: closeReasoningPanel,
             cleanup: () => {
@@ -11899,6 +15816,7 @@ function createPickerObserver(state) {
                     focusTimer = undefined;
                 }
                 closeReasoningPanel(false);
+                groupsController?.cleanup();
                 menu.removeEventListener('mouseover', onMenuMouseOver);
                 document.removeEventListener('pointerdown', onDocumentPointerDown);
                 window.removeEventListener('resize', onViewportChange);
@@ -11910,6 +15828,7 @@ function createPickerObserver(state) {
                     dispose();
                 accessoryDisposers.clear();
                 for (const node of Array.from(displays.keys())) {
+                    delete node.dataset.agyGroupedHidden;
                     if (node.isConnected)
                         restore(node);
                     else
@@ -11921,16 +15840,27 @@ function createPickerObserver(state) {
                 }
                 box?.remove();
                 empty?.remove();
+                if (settingsBtn) {
+                    (0, theme_and_dom_1.hideUiTooltip)();
+                    settingsBtn.remove();
+                }
+                if (settingsBtnHost) {
+                    if (settingsBtnHostAttr === 'actions')
+                        delete settingsBtnHost.dataset.agyPickerHeaderActions;
+                    else if (settingsBtnHostAttr)
+                        delete settingsBtnHost.dataset.agyPickerHeader;
+                }
             },
         };
-        // Mount reasoning controls synchronously from warm cache to eliminate visible pop-in flicker.
-        if (pickerModels) {
-            syncReasoningControls();
-            if (includeSearch)
-                syncOrchestratorSummaryRow(menu, pickerModels);
+        // Mount reasoning controls & groups synchronously from warm cache to eliminate visible pop-in flicker.
+        if (pickerModels || (includeSearch && currentCachedPickerGroups().groups.length)) {
+            update();
         }
         if (!state.customModelsCache.ts || Date.now() - state.customModelsCache.ts >= 30000) {
             void refresh();
+        }
+        if (includeSearch && (!pickerGroupsCacheTs || Date.now() - pickerGroupsCacheTs >= 30000)) {
+            void getPickerGroupsForInjection();
         }
         if (includeSearch && box && input) {
             const searchBox = box;
@@ -12087,6 +16017,8 @@ function createPickerObserver(state) {
         }
     }
     function syncOrchestratorCompositeHost(container, uniqueByLabel, enabledModels) {
+        if (container.querySelector('[data-testid="model-selector-icon"], img[data-icon]'))
+            return false;
         const leafNodes = Array.from(container.querySelectorAll('span, div')).filter((el) => !el.classList.contains('agy-trigger-effort') &&
             !el.classList.contains('agy-custom-model-icon') &&
             Array.from(el.children).every((child) => child.classList.contains('agy-trigger-effort') || child.tagName.toLowerCase() === 'svg') &&
@@ -12106,7 +16038,7 @@ function createPickerObserver(state) {
             if (!found)
                 continue;
             const trailing = leafNodes.slice(i + 1);
-            const hasTrailingEffort = trailing.some((el) => NATIVE_EFFORT_WORD_RE.test(triggerOriginalText(el).trim()));
+            const hasTrailingEffort = trailing.some((el) => theme_and_dom_1.NATIVE_EFFORT_WORD_RE.test(triggerOriginalText(el).trim()));
             if (hasTrailingEffort)
                 return false;
             targetHost = candidate;
@@ -12137,7 +16069,7 @@ function createPickerObserver(state) {
         for (const row of Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"]'))) {
             if (!(0, theme_and_dom_1.isOwnedByMenu)(row, menu))
                 continue;
-            if (row.closest('.agy-reasoning-control, .agy-reasoning-panel'))
+            if (row.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel'))
                 continue;
             if (row.getAttribute('aria-haspopup') !== 'menu')
                 continue;
@@ -12177,12 +16109,20 @@ function createPickerObserver(state) {
                 trigger;
             const existingEffort = trigger.querySelector('.agy-trigger-effort');
             const existingIcon = trigger.querySelector('.agy-trigger-icon');
-            const hasNativeEffort = Array.from(labelHost.querySelectorAll('.opacity-70')).some((el) => !el.classList.contains('agy-trigger-effort'));
+            const hasNativeEffort = Array.from(trigger.querySelectorAll('.opacity-70')).some((el) => !el.classList.contains('agy-trigger-effort') &&
+                (labelHost.contains(el) || theme_and_dom_1.NATIVE_EFFORT_WORD_RE.test(triggerOriginalText(el).trim())));
             if (hasNativeEffort) {
                 existingEffort?.remove();
                 existingIcon?.remove();
                 continue;
             }
+            const hasExplicitNativeModelIcon = Boolean(trigger.querySelector('[data-testid="model-selector-icon"], img[data-icon]'));
+            const hasGenericLeadingIcon = Array.from(trigger.children).some((child) => child !== labelHost &&
+                child !== existingIcon &&
+                (child.compareDocumentPosition(labelHost) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
+                Boolean(child.querySelector('svg, img') ||
+                    child.tagName.toLowerCase() === 'svg' ||
+                    child.tagName.toLowerCase() === 'img'));
             const triggerNativeId = rowNativeIdentifier(trigger);
             const attrLabel = trigger.getAttribute('data-model-label')?.trim() || '';
             const textLabel = triggerOriginalText(labelHost).trim();
@@ -12190,8 +16130,12 @@ function createPickerObserver(state) {
             if (triggerNativeId) {
                 matched = uniqueById.get(triggerNativeId);
             }
-            else if (!(attrLabel && state.knownNativeLabels.has(attrLabel)) &&
-                !(textLabel && state.knownNativeLabels.has(textLabel))) {
+            else if (!hasExplicitNativeModelIcon &&
+                !(attrLabel && state.knownNativeLabels.has(attrLabel)) &&
+                !(textLabel && state.knownNativeLabels.has(textLabel)) &&
+                !(hasGenericLeadingIcon &&
+                    ((attrLabel && state.knownNativeEffortGroupLabels.has(attrLabel)) ||
+                        (textLabel && state.knownNativeEffortGroupLabels.has(textLabel))))) {
                 matched =
                     (attrLabel ? uniqueByLabel.get(attrLabel) : undefined) ||
                         (textLabel ? uniqueByLabel.get(textLabel) : undefined) ||
@@ -12204,11 +16148,7 @@ function createPickerObserver(state) {
                 continue;
             }
             (0, theme_and_dom_1.installStyles)();
-            const hasNativeLeadingIcon = Array.from(trigger.children).some((child) => child !== labelHost &&
-                child !== existingIcon &&
-                (child.compareDocumentPosition(labelHost) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
-                Boolean(child.querySelector('svg') || child.tagName.toLowerCase() === 'svg'));
-            if (!hasNativeLeadingIcon && !existingIcon) {
+            if (!hasExplicitNativeModelIcon && !hasGenericLeadingIcon && !existingIcon) {
                 const iconWrap = (0, theme_and_dom_1.createCustomModelIconWrap)('agy-trigger-icon');
                 if (labelHost !== trigger && labelHost.parentElement === trigger) {
                     trigger.insertBefore(iconWrap, labelHost);
@@ -12221,7 +16161,7 @@ function createPickerObserver(state) {
         }
     }
     const IGNORED_MUTATION_SELECTOR = '[data-agy-powertools-root], .pt-tip-pop, [data-markdown-root], [data-testid="planner-response-text"], ' +
-        '[contenteditable="true"], #agy-byok-notice, #agy-modal-overlay, .agy-modal-overlay, #agy-update-toast, #agy-ui-tooltip, .agy-ui-tooltip, .agy-clipboard-proxy, .agy-custom-model-icon, .agy-trigger-effort, .agy-reasoning-control, .agy-reasoning-panel, .agy-model-search-box, .agy-model-no-results';
+        '[contenteditable="true"], #agy-byok-notice, #agy-modal-overlay, .agy-modal-overlay, #agy-update-toast, #agy-ui-tooltip, .agy-ui-tooltip, .agy-clipboard-proxy, .agy-custom-model-icon, .agy-trigger-effort, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, .agy-picker-settings-btn, .agy-model-search-box, .agy-model-no-results';
     function mutationTargetElement(record) {
         return record.target instanceof HTMLElement
             ? record.target
@@ -12322,7 +16262,10 @@ function createPickerObserver(state) {
             }
             else if (record.type === 'childList') {
                 for (const node of Array.from(record.addedNodes)) {
-                    if (!(node instanceof HTMLElement) || node.classList.contains('agy-reasoning-panel'))
+                    if (!(node instanceof HTMLElement) ||
+                        node.classList.contains('agy-reasoning-panel') ||
+                        node.classList.contains('agy-picker-group-panel') ||
+                        node.classList.contains('agy-picker-group-row'))
                         continue;
                     if (node.matches('[role="menu"], [role="listbox"]') ||
                         node.querySelector('[role="menu"], [role="listbox"]')) {
@@ -12343,6 +16286,9 @@ function createPickerObserver(state) {
         syncModelTriggerEffort();
         if (!state.customModelsCache.ts && !document.getElementById('agy-custom-models-section')) {
             void getCustomModelsForInjection();
+        }
+        if (!pickerGroupsCacheTs) {
+            void getPickerGroupsForInjection();
         }
         checkModelPickerSearch();
         let pending;
@@ -12467,6 +16413,9 @@ function createPickerObserver(state) {
                 'hidden',
                 'aria-hidden',
                 'aria-label',
+                'aria-checked',
+                'aria-selected',
+                'data-checked',
                 'data-state',
                 'data-open',
                 'data-closed',
@@ -12535,6 +16484,7 @@ function createPickerObserver(state) {
                 clearTimeout(timer);
             }
             activeCopyTimers.clear();
+            cancelSettingsNavigation();
             dismissUpdateToast();
             cleanupAllPickers();
         };
@@ -12588,6 +16538,7 @@ function createPickerObserver(state) {
         injectCustomModelsSection,
         checkModelPickerSearch,
         syncModelTriggerEffort,
+        syncPickerGroups,
         setupInjectionObserver,
         getCustomModelsForInjection,
         notifyConfigChange,
@@ -12621,8 +16572,10 @@ window.addEventListener('DOMContentLoaded', () => {
     state.onOpenGateway = modelManager.openGateway;
     state.onOpenDiagnostics = modelManager.openDiagnostics;
     state.onOpenOrchestratorRoles = modelManager.openOrchestratorRoles;
+    state.onOpenPickerGroups = modelManager.openPickerGroups;
     state.onFindSettingsMount = pickerObserver.findSettingsMount;
     state.onSyncModelTriggerEffort = pickerObserver.syncModelTriggerEffort;
+    state.onSyncPickerGroups = pickerObserver.syncPickerGroups;
     state.onNotifyConfigChange = pickerObserver.notifyConfigChange;
     state.onRequestRestart = pickerObserver.requestRestart;
     pickerObserver.setupInjectionObserver();

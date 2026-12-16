@@ -24,8 +24,10 @@ window.addEventListener('DOMContentLoaded', () => {
   state.onOpenGateway = modelManager.openGateway;
   state.onOpenDiagnostics = modelManager.openDiagnostics;
   state.onOpenOrchestratorRoles = modelManager.openOrchestratorRoles;
+  state.onOpenPickerGroups = modelManager.openPickerGroups;
   state.onFindSettingsMount = pickerObserver.findSettingsMount;
   state.onSyncModelTriggerEffort = pickerObserver.syncModelTriggerEffort;
+  state.onSyncPickerGroups = pickerObserver.syncPickerGroups;
   state.onNotifyConfigChange = pickerObserver.notifyConfigChange;
   state.onRequestRestart = pickerObserver.requestRestart;
 

@@ -1589,3 +1589,137 @@ describe('Personal Gemini API keys and /v1|v1beta/models proxy hygiene', () => {
     expect(googleHits.length).toBeGreaterThanOrEqual(7);
   });
 });
+
+describe('Antigravity 2.41.1 Cloud Code media RPC passthrough (/v1internal:uploadMedia & /v1internal:lookupMedia)', () => {
+  it('preserves googleapis.com fileUri, Scotty headers, and raw binary upload bytes without URL rewriting', async () => {
+    const receivedBodies: Buffer[] = [];
+    const upstream = await serve((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        receivedBodies.push(Buffer.concat(chunks));
+        res.writeHead(200, {
+          'Content-Type': 'application/json',
+          'x-goog-upload-status': 'final',
+        });
+        res.end(
+          JSON.stringify({
+            fileUri: 'https://generativelanguage.googleapis.com/v1beta/files/abc123',
+            mimeType: 'image/png',
+          }),
+        );
+      });
+    });
+
+    const proxy = await fixture(upstream);
+
+    const directRes = await fetch(`${proxy.url}/v1internal:uploadMedia`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mimeType: 'image/png' }),
+    });
+    expect(directRes.status).toBe(200);
+    expect(directRes.headers.get('x-goog-upload-status')).toBe('final');
+    expect(await directRes.json()).toEqual({
+      fileUri: 'https://generativelanguage.googleapis.com/v1beta/files/abc123',
+      mimeType: 'image/png',
+    });
+
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const resumableRes = await fetch(`${proxy.url}/upload/v1internal:uploadMedia?uploadType=resumable`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'image/png', 'x-goog-upload-command': 'upload, finalize' },
+      body: pngBytes,
+    });
+    expect(resumableRes.status).toBe(200);
+    expect(resumableRes.headers.get('x-goog-upload-status')).toBe('final');
+    expect(await resumableRes.json()).toEqual({
+      fileUri: 'https://generativelanguage.googleapis.com/v1beta/files/abc123',
+      mimeType: 'image/png',
+    });
+    expect(receivedBodies[1]).toEqual(pngBytes);
+  });
+
+  it('routes media RPCs via resolveForGeneration in IDE mode, skips routingBody decode >64 KiB, and falls back when tier lookup fails', async () => {
+    const receivedSizes: number[] = [];
+    const upstream = await serve((req, res) => {
+      let bytes = 0;
+      req.on('data', (chunk: Buffer) => {
+        bytes += chunk.length;
+      });
+      req.on('end', () => {
+        receivedSizes.push(bytes);
+        res.writeHead(200, {
+          'Content-Type': 'application/json',
+          'x-goog-upload-status': 'final',
+        });
+        res.end(
+          JSON.stringify({
+            fileUri: 'https://daily-cloudcode-pa.googleapis.com/media/xyz',
+          }),
+        );
+      });
+    });
+
+    const lookupCalls: string[] = [];
+    const proxy = await fixture(upstream, true, async (headers, bodyBuf) => {
+      lookupCalls.push(bodyBuf.toString('utf8'));
+      if (headers.authorization === 'Bearer tok-media-fail-3') {
+        throw new Error('simulated tier lookup failure');
+      }
+      return { status: 200, body: { paidTier: { usesGcpTos: true } } };
+    });
+
+    const lookupRes = await fetch(`${proxy.url}/v1internal:lookupMedia`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok-media-lookup-1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project: 'p-media', sha256: 'deadbeef' }),
+    });
+    expect(lookupRes.status).toBe(200);
+    expect(await lookupRes.json()).toEqual({
+      fileUri: 'https://daily-cloudcode-pa.googleapis.com/media/xyz',
+    });
+    expect(lookupCalls).toHaveLength(1);
+    expect(lookupCalls[0]).toContain('"p-media"');
+    expect(proxy.forwarded[0].target).toBe('https://cloudcode-pa.googleapis.com/v1internal:lookupMedia');
+
+    // > 64 KiB binary upload passes empty routingBody to tier lookup while delivering all bytes upstream
+    const largeUpload = Buffer.alloc(70 * 1024, 0xab);
+    const uploadRes = await fetch(`${proxy.url}/upload/v1internal:uploadMedia?uploadType=resumable`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok-media-upload-2', 'Content-Type': 'application/octet-stream' },
+      body: largeUpload,
+    });
+    expect(uploadRes.status).toBe(200);
+    expect(uploadRes.headers.get('x-goog-upload-status')).toBe('final');
+    expect(await uploadRes.json()).toEqual({
+      fileUri: 'https://daily-cloudcode-pa.googleapis.com/media/xyz',
+    });
+    expect(lookupCalls).toHaveLength(2);
+    expect(lookupCalls[1]).toBe('');
+    expect(receivedSizes[1]).toBe(largeUpload.length);
+    expect(proxy.forwarded[1].target).toBe(
+      'https://cloudcode-pa.googleapis.com/upload/v1internal:uploadMedia?uploadType=resumable',
+    );
+
+    // Tier lookup failure falls back gracefully to routing.resolve(req.headers) instead of 502
+    const fallbackRes = await fetch(`${proxy.url}/v1internal:lookupMedia`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok-media-fail-3', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sha256: 'cafebabe' }),
+    });
+    expect(fallbackRes.status).toBe(200);
+    expect(await fallbackRes.json()).toEqual({
+      fileUri: 'https://daily-cloudcode-pa.googleapis.com/media/xyz',
+    });
+    expect(lookupCalls).toHaveLength(3);
+    expect(proxy.forwarded[2].target).toBe('https://cloudcode-pa.googleapis.com/v1internal:lookupMedia');
+
+    expect(googleForwarder.isCloudCodeMediaPath('/v1internal:uploadMedia')).toBe(true);
+    expect(googleForwarder.isCloudCodeMediaPath('/upload/v1internal:uploadMedia')).toBe(true);
+    expect(googleForwarder.isCloudCodeMediaPath('/v1internal:lookupMedia')).toBe(true);
+    expect(googleForwarder.isCloudCodeMediaPath('/v1internal:loadCodeAssist')).toBe(false);
+    expect(googleForwarder.isCloudCodeMediaPath('/v1internal:fetchAvailableModels')).toBe(false);
+    expect(googleForwarder.isCloudCodeMediaPath('/v1internal:uploadMedia/extra')).toBe(false);
+  });
+});

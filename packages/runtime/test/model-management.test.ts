@@ -1541,6 +1541,31 @@ describe('provider discovery and saved credentials', () => {
     expect(found.models[5]).not.toHaveProperty('contextWindow');
   });
 
+  it('drops discovered maxOutputTokens that equal or exceed contextWindow while keeping valid limits', async () => {
+    const url = await server((_req, res) =>
+      res.end(
+        JSON.stringify({
+          data: [
+            { id: 'codebuddy/deepseek-v4.1-flash', context_window: 300000, max_output_tokens: 393216 },
+            { id: 'cmdcode/stealth/glyph-cluster:free', context_window: 256000, max_output_tokens: 256000 },
+            { id: 'codebuddy/deepseek-v4.1-flash-sg', context_window: 300000, max_output_tokens: 128000 },
+          ],
+        }),
+      ),
+    );
+    const { manager } = setup();
+    const found = await manager.discoverModels({ provider: 'custom', apiUrl: `${url}/v1` });
+    expect(found.models[0]).toMatchObject({ id: 'codebuddy/deepseek-v4.1-flash', contextWindow: 300000 });
+    expect(found.models[0]).not.toHaveProperty('maxOutputTokens');
+    expect(found.models[1]).toMatchObject({ id: 'cmdcode/stealth/glyph-cluster:free', contextWindow: 256000 });
+    expect(found.models[1]).not.toHaveProperty('maxOutputTokens');
+    expect(found.models[2]).toMatchObject({
+      id: 'codebuddy/deepseek-v4.1-flash-sg',
+      contextWindow: 300000,
+      maxOutputTokens: 128000,
+    });
+  });
+
   it('probes saved masked credentials and verifies the chosen model without generating', async () => {
     const requests: string[] = [];
     const url = await server((req, res) => {

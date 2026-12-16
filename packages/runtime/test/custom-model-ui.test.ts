@@ -6017,6 +6017,7 @@ describe('Google fleet and native picker search', () => {
           supportsThinking: false,
         },
         { id: 'minimal', contextWindow: 2048, maxOutputTokens: 4096 },
+        { id: 'codebuddy/deepseek-v4.1-flash', displayName: 'Deepseek V4.1 Flash', contextWindow: 300000, maxOutputTokens: 393216 },
       ],
     });
     await f.click('Add model');
@@ -6048,7 +6049,11 @@ describe('Google fleet and native picker search', () => {
     f.document.querySelector<HTMLButtonElement>('[data-model-id="minimal"] .agy-choice-pick')!.click();
     expect(f.input('agy-vision').value).toBe('');
     expect(f.input('agy-supports-thinking').value).toBe('');
-    expect(f.input('agy-max-output').value).toBe('2047');
+    expect(f.input('agy-max-output').value).toBe('');
+
+    f.document.querySelector<HTMLButtonElement>('[data-model-id="codebuddy/deepseek-v4.1-flash"] .agy-choice-pick')!.click();
+    expect(f.input('agy-context-window').value).toBe('300000');
+    expect(f.input('agy-max-output').value).toBe('');
 
     // User manual overrides to Display name & Context window are preserved
     const displayInput = f.input('agy-display-name', 'My Custom Alias');
@@ -6061,6 +6066,41 @@ describe('Google fleet and native picker search', () => {
     expect(f.input('agy-display-name').value).toBe('My Custom Alias');
     expect(f.input('agy-context-window').value).toBe('64000');
     expect(f.input('agy-max-output').value).toBe('16384');
+  });
+
+  it('omits impossible discovered maxOutputTokens instead of clamping to contextWindow - 1 on batch add', async () => {
+    const f = await fixture();
+    f.handlers['storage:discover-models'] = () => ({
+      success: true,
+      models: [
+        {
+          id: 'codebuddy/deepseek-v4.1-flash',
+          displayName: 'Deepseek V4.1 Flash CodeBuddy',
+          contextWindow: 300000,
+          maxOutputTokens: 393216,
+        },
+        {
+          id: 'codebuddy/deepseek-v4.1-flash-sg',
+          displayName: 'Deepseek V4.1 Flash SG',
+          contextWindow: 300000,
+          maxOutputTokens: 128000,
+        },
+      ],
+    });
+    await f.click('Discover models');
+    await f.click('Fetch provider models');
+    await f.click('Select all');
+    await f.click('Add selected');
+
+    const bad = f.getModels().find((value) => value.externalModelName === 'codebuddy/deepseek-v4.1-flash');
+    const good = f.getModels().find((value) => value.externalModelName === 'codebuddy/deepseek-v4.1-flash-sg');
+    expect(bad).toMatchObject({ externalModelName: 'codebuddy/deepseek-v4.1-flash', contextWindow: 300000 });
+    expect(bad).not.toHaveProperty('maxOutputTokens');
+    expect(good).toMatchObject({
+      externalModelName: 'codebuddy/deepseek-v4.1-flash-sg',
+      contextWindow: 300000,
+      maxOutputTokens: 128000,
+    });
   });
 
   it.each(['provider', 'apiUrl'])(
@@ -9634,5 +9674,173 @@ describe('CustGrav locale full-surface coverage and state preservation', () => {
     langSelect.dispatchEvent(new f.dom.window.Event('change', { bubbles: true }));
     await settle();
     expect(gatewayStatus.textContent).toBe('Không thể tải cấu hình gateway.');
+  });
+
+  it('recognizes Antigravity 2.41.1 official Vietnamese and non-EN/VI (ja, zh-CN, de) host labels and excludes new picker action buttons', async () => {
+    let viRefreshClicks = 0;
+    const customEffortModel = {
+      ...model,
+      name: 'models/custom-alpha',
+      displayName: 'Custom Alpha',
+      externalModelName: 'gpt-5-alpha',
+      reasoningEffort: 'medium',
+      supportedReasoningEfforts: ['low', 'medium', 'high'],
+    };
+
+    // 1. Official Antigravity 2.41.1 Vietnamese strings (vi.json)
+    const viFixture = await fixture(
+      '<div role="dialog" aria-label="Cài đặt">' +
+        '<section id="vi241-settings"><h2>Mô hình và mức sử dụng</h2>' +
+        '<button id="vi241-refresh" type="button" aria-label="Làm mới dữ liệu hạn mức và tín dụng"></button>' +
+        '<div><div><span>Mô hình Trình điều phối</span></div><button id="vi241-orch" type="button" aria-haspopup="menu"><span>Custom Alpha</span></button></div>' +
+        '<div><div><span>Mô hình thực thi</span></div><button id="vi241-exec" type="button" aria-haspopup="listbox"><span>Custom Alpha</span></button></div>' +
+        '</section>' +
+        '<section data-testid="api-keys-section"><span data-testid="api-keys-status-badge" id="vi241-byok">Đang hoạt động</span></section>' +
+        '</div>',
+      [customEffortModel],
+      'http://127.0.0.1:54321/c/conv-vi-241',
+      ({ dom }) => {
+        dom.window.document.documentElement.lang = 'vi';
+      },
+    );
+    expect(viFixture.document.querySelector('#vi241-settings > #agy-custom-models-section')).toBeTruthy();
+    expect(viFixture.document.getElementById('agy-byok-notice')?.hidden).toBe(false);
+    await vi.waitFor(() => {
+      expect(viFixture.document.getElementById('vi241-orch')?.querySelector('.agy-custom-model-icon')).toBeTruthy();
+      expect(viFixture.document.getElementById('vi241-exec')?.querySelector('.agy-custom-model-icon')).toBeTruthy();
+    });
+    // Vietnamese 2.41.1 effort header ("Mức độ tư duy") must be excluded, and new 2.41.1 picker action buttons must never be treated as model rows
+    const viEffortSub = viFixture.document.createElement('div');
+    viEffortSub.setAttribute('role', 'menu');
+    viEffortSub.setAttribute('data-nested', '');
+    viEffortSub.innerHTML = '<div>Mức độ tư duy</div><div role="menuitemradio"><span>Custom Alpha</span></div>';
+
+    const primaryMenu = viFixture.document.createElement('div');
+    primaryMenu.setAttribute('role', 'menu');
+    primaryMenu.setAttribute('data-state', 'open');
+    primaryMenu.innerHTML =
+      '<div id="primary-header-row"><span>Mô hình</span>' +
+      '<button id="btn-header-refresh" type="button" data-testid="model-selector-header-refresh" aria-label="Refresh models">Custom Alpha</button></div>' +
+      '<button id="btn-add-custom" type="button" data-testid="model-selector-add-custom-model">Custom Alpha</button>' +
+      '<div>' +
+      '<div id="real-custom-row" role="menuitem" data-model="models/custom-alpha"><span>Custom Alpha</span></div>' +
+      '<button id="btn-edit-custom" type="button" data-testid="model-selector-edit-custom-model" data-model-label="Custom Alpha">Custom Alpha</button>' +
+      '</div>' +
+      '<div role="menuitem" aria-haspopup="menu">Xem mức sử dụng</div>';
+
+    viFixture.document.body.append(viEffortSub, primaryMenu);
+    await vi.waitFor(() => {
+      expect(viFixture.document.getElementById('real-custom-row')?.querySelector('.agy-reasoning-control')).toBeTruthy();
+      expect(viFixture.document.getElementById('real-custom-row')?.querySelector('.agy-custom-model-icon')).toBeTruthy();
+    });
+    expect(viEffortSub.querySelector('.agy-reasoning-control')).toBeNull();
+    expect(viEffortSub.querySelector('.agy-model-search-input')).toBeNull();
+    // Search box must sit after the 2.41.1 flex header row, not inside it between the label and refresh button.
+    const searchBox = primaryMenu.querySelector('.agy-model-search-box');
+    const primaryHeaderRow = viFixture.document.getElementById('primary-header-row')!;
+    expect(searchBox).toBeTruthy();
+    expect(primaryHeaderRow.contains(searchBox)).toBe(false);
+    expect(primaryHeaderRow.nextElementSibling).toBe(searchBox);
+    for (const actionId of ['btn-header-refresh', 'btn-add-custom', 'btn-edit-custom']) {
+      const btn = viFixture.document.getElementById(actionId)!;
+      expect(btn.querySelector('.agy-reasoning-control')).toBeNull();
+      expect(btn.querySelector('.agy-custom-model-icon')).toBeNull();
+    }
+
+    viFixture.document.getElementById('vi241-refresh')!.addEventListener('click', () => {
+      viRefreshClicks++;
+    });
+    await viFixture.click('Tắt', viFixture.document.getElementById('agy-custom-models-content')!);
+    expect(viRefreshClicks).toBe(1);
+
+    // 2. Non-EN/non-VI 2.41.1 locale (Japanese) end-to-end: Settings dialog, Models & Usage heading, Refresh Quota button, BYOK Active/Inactive/pending-relaunch, primary menu & effort exclusion
+    let jaRefreshClicks = 0;
+    const jaFixture = await fixture(
+      '<div role="dialog" aria-label="設定">' +
+        '<section id="ja-settings"><h2>モデルと使用量</h2>' +
+        '<button id="ja-refresh" type="button" aria-label="割り当てとクレジットのデータを更新"></button>' +
+        '<div><div><span>オーケストレーター モデル</span></div><button id="ja-orch" type="button" aria-haspopup="menu"><span>Custom Alpha</span></button></div>' +
+        '</section>' +
+        '<section data-testid="api-keys-section"><span data-testid="api-keys-status-badge" id="ja-byok">無効</span></section>' +
+        '</div>',
+      [customEffortModel],
+      'http://127.0.0.1:54321/c/conv-ja-241',
+      ({ dom }) => {
+        dom.window.document.documentElement.lang = 'ja';
+      },
+    );
+    expect(jaFixture.document.querySelector('#ja-settings > #agy-custom-models-section')).toBeTruthy();
+    expect(jaFixture.document.getElementById('agy-byok-notice')?.hidden).toBe(true);
+    (jaFixture.document.getElementById('ja-byok')!.firstChild as Text).data = '有効';
+    await vi.waitFor(() => expect(jaFixture.document.getElementById('agy-byok-notice')?.hidden).toBe(false));
+    (jaFixture.document.getElementById('ja-byok')!.firstChild as Text).data =
+      '変更は Antigravity を再起動した後に有効になります。';
+    await vi.waitFor(() => expect(jaFixture.document.getElementById('agy-byok-notice')?.hidden).toBe(true));
+
+    await vi.waitFor(() => {
+      expect(jaFixture.document.getElementById('ja-orch')?.querySelector('.agy-custom-model-icon')).toBeTruthy();
+    });
+
+    const jaPrimary = jaFixture.document.createElement('div');
+    jaPrimary.setAttribute('role', 'menu');
+    jaPrimary.setAttribute('data-state', 'open');
+    jaPrimary.innerHTML =
+      '<div>モデル</div>' +
+      '<div id="ja-row" role="menuitem" data-model="models/custom-alpha"><span>Custom Alpha</span></div>' +
+      '<div role="menuitem" aria-haspopup="menu">使用量を表示</div>';
+    const jaEffort = jaFixture.document.createElement('div');
+    jaEffort.setAttribute('role', 'menu');
+    jaEffort.setAttribute('data-nested', '');
+    jaEffort.innerHTML = '<div>思考レベル</div><div role="menuitemradio"><span>Custom Alpha</span></div>';
+    jaFixture.document.body.append(jaPrimary, jaEffort);
+    await vi.waitFor(() => {
+      expect(jaPrimary.querySelector('.agy-model-search-input')).toBeTruthy();
+      expect(jaFixture.document.getElementById('ja-row')?.querySelector('.agy-reasoning-control')).toBeTruthy();
+    });
+    expect(jaEffort.querySelector('.agy-reasoning-control')).toBeNull();
+
+    jaFixture.document.getElementById('ja-refresh')!.addEventListener('click', () => {
+      jaRefreshClicks++;
+    });
+    await jaFixture.click('Disable', jaFixture.document.getElementById('agy-custom-models-content')!);
+    expect(jaRefreshClicks).toBe(1);
+
+    // 3. Direct multi-locale host-dom-labels check (de, fr, ja, ko, ru, th, tr, vi, zh-CN) including pending-relaunch & negation false-positive guards
+    const { matchesHostLabel, hasHostMcpEvidence, isHostByokBadgeActive } = await import(
+      '../src/overlay/host-dom-labels'
+    );
+    expect(matchesHostLabel('settings', 'Einstellungen')).toBe(true);
+    expect(matchesHostLabel('settings', '设置')).toBe(true);
+    expect(matchesHostLabel('modelsUsage', '模型与用量')).toBe(true);
+    expect(matchesHostLabel('modelsUsage', 'Modelle & Nutzung')).toBe(true);
+    expect(matchesHostLabel('thinkingEffort', 'Denkaufwand')).toBe(true);
+    expect(matchesHostLabel('thinkingEffort', '思考力度')).toBe(true);
+    expect(matchesHostLabel('viewUsage', 'Afficher l’utilisation')).toBe(true);
+    expect(matchesHostLabel('executorModel', 'エグゼキューター モデル')).toBe(true);
+    expect(matchesHostLabel('executorModel', 'Executor modeli')).toBe(true);
+    expect(hasHostMcpEvidence('MCP-Server')).toBe(true);
+    expect(hasHostMcpEvidence('MCP-серверы')).toBe(true);
+    expect(hasHostMcpEvidence('เซิร์ฟเวอร์ MCP')).toBe(true);
+    expect(isHostByokBadgeActive('Aktiv')).toBe(true);
+    expect(isHostByokBadgeActive('使用中')).toBe(true);
+    expect(isHostByokBadgeActive('ETKİN')).toBe(true);
+    expect(isHostByokBadgeActive('Active (2 keys)')).toBe(true);
+    expect(isHostByokBadgeActive('Inaktiv')).toBe(false);
+    expect(isHostByokBadgeActive('비활성')).toBe(false);
+    expect(isHostByokBadgeActive('未启用')).toBe(false);
+    expect(isHostByokBadgeActive('変更は Antigravity を再起動した後に有効になります。')).toBe(false);
+    expect(isHostByokBadgeActive('Änderungen werden nach einem Neustart aktiv.')).toBe(false);
+    expect(isHostByokBadgeActive('Antigravity를 다시 시작하면 변경사항이 활성화됩니다.')).toBe(false);
+    expect(isHostByokBadgeActive('미활성')).toBe(false);
+    expect(isHostByokBadgeActive('활성화되지 않음')).toBe(false);
+    expect(isHostByokBadgeActive('重新启动 Antigravity 后可用')).toBe(false);
+    expect(isHostByokBadgeActive('无可用密钥')).toBe(false);
+    expect(isHostByokBadgeActive('非使用中')).toBe(false);
+    expect(isHostByokBadgeActive('Không còn hoạt động')).toBe(false);
+    expect(isHostByokBadgeActive('Thay đổi sẽ hoạt động sau khi khởi động lại')).toBe(false);
+    expect(isHostByokBadgeActive('ไม่ได้ใช้งานอยู่')).toBe(false);
+    expect(isHostByokBadgeActive('Aktif değil')).toBe(false);
+    expect(isHostByokBadgeActive('ETKİN DEĞİL')).toBe(false);
+    expect(isHostByokBadgeActive('Changes take effect after relaunching Antigravity.')).toBe(false);
   });
 });

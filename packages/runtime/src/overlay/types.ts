@@ -297,6 +297,63 @@ export interface AccountQuota {
 }
 
 export const PICKER_CACHE_KEY = 'agy_custom_models_picker_cache_v1';
+export const PICKER_GROUPS_CACHE_KEY = 'agy_picker_groups_cache_v1';
+export const PICKER_GROUP_LAST_USED_KEY = 'agy_picker_group_last_used_v1';
+export const KNOWN_NATIVE_MODELS_KEY = 'agy_known_native_models_v1';
+export const DEFAULT_KNOWN_NATIVE_MODELS = [
+  'Gemini 4 Neon',
+  'Gemini 4 Carbon',
+  'Gemini 4 Hydrogen',
+  'Claude Opus 5.5',
+  'Claude Sonnet 5.5',
+] as const;
+
+export const PICKER_GROUP_ICON_IDS = [
+  'layers',
+  'folder',
+  'hub',
+  'orbit',
+  'code',
+  'bolt',
+  'brain',
+  'terminal',
+  'grid',
+  'star',
+  'portal',
+  'flux',
+] as const;
+
+export type PickerGroupIconId = (typeof PICKER_GROUP_ICON_IDS)[number];
+
+export const PICKER_GROUP_COLOR_IDS = ['auto', 'violet', 'sunset', 'ocean', 'rose', 'gold', 'jade'] as const;
+
+export type PickerGroupColorId = (typeof PICKER_GROUP_COLOR_IDS)[number];
+
+export interface PickerModelGroup {
+  id: string;
+  name: string;
+  icon: PickerGroupIconId;
+  color?: Exclude<PickerGroupColorId, 'auto'>;
+  members: string[];
+}
+
+export interface PickerGroupsConfig {
+  schemaVersion: 1;
+  groups: PickerModelGroup[];
+}
+
+export interface PickerGroupsPayload {
+  success?: boolean;
+  config: PickerGroupsConfig;
+  configSource: 'default' | 'file' | 'corrupt-fallback';
+  revision?: string;
+}
+
+export interface OpenPickerGroupsOptions {
+  stacked?: boolean;
+  onSaved?: (payload: PickerGroupsPayload) => void;
+}
+
 export const UI_PREFS_KEY = 'agy_custom_models_ui_prefs_v1';
 export interface CustomModelsUiPrefs {
   showConfig: boolean;
@@ -425,6 +482,7 @@ export interface ModelManagerPanel {
   openDiagnostics: () => Promise<void>;
   openGateway: () => Promise<void>;
   openOrchestratorRoles: () => Promise<void>;
+  openPickerGroups: (options?: OpenPickerGroupsOptions) => Promise<void>;
 }
 
 export interface PickerObserver {
@@ -432,6 +490,7 @@ export interface PickerObserver {
   injectCustomModelsSection: () => void;
   checkModelPickerSearch: () => void;
   syncModelTriggerEffort: (sourceModels?: CustomModelEntry[]) => void;
+  syncPickerGroups: (config?: PickerGroupsConfig) => void;
   setupInjectionObserver: () => void;
   getCustomModelsForInjection: () => Promise<CustomModelEntry[]>;
   notifyConfigChange: (scope: PendingApplyScope, reason: UiText) => void;
@@ -446,11 +505,14 @@ export interface PreloadState {
   customModelsCache: { models: CustomModelEntry[]; ts: number };
   providersCache: ProviderPreset[];
   knownNativeLabels: Set<string>;
+  knownNativeEffortGroupLabels: Set<string>;
   customCatalogLabels: Map<string, string>;
   ambiguousCustomModels: Set<string>;
   pendingApplyNotice: PendingApplyNotice | undefined;
   orchestratorRolesConfig: OrchestratorRolesPayload | null;
+  pickerGroupsConfig: PickerGroupsPayload | null;
   onSyncModelTriggerEffort: (sourceModels?: CustomModelEntry[]) => void;
+  onSyncPickerGroups: (config?: PickerGroupsConfig) => void;
   onRenderCustomModelsList: () => Promise<void>;
   onModelsChanged: () => Promise<void>;
   onNotifyConfigChange: (scope: PendingApplyScope, reason: UiText) => void;
@@ -464,6 +526,7 @@ export interface PreloadState {
   onOpenGateway: () => Promise<void>;
   onOpenDiagnostics: () => Promise<void>;
   onOpenOrchestratorRoles: () => Promise<void>;
+  onOpenPickerGroups: (options?: OpenPickerGroupsOptions) => Promise<void>;
 }
 
 export function createPreloadState(): PreloadState {
@@ -475,11 +538,14 @@ export function createPreloadState(): PreloadState {
     customModelsCache: { models: [], ts: 0 },
     providersCache: [],
     knownNativeLabels: new Set<string>(),
+    knownNativeEffortGroupLabels: new Set<string>(),
     customCatalogLabels: new Map<string, string>(),
     ambiguousCustomModels: new Set<string>(),
     pendingApplyNotice: undefined,
     orchestratorRolesConfig: null,
+    pickerGroupsConfig: null,
     onSyncModelTriggerEffort: () => {},
+    onSyncPickerGroups: () => {},
     onRenderCustomModelsList: async () => {},
     onModelsChanged: async () => {},
     onNotifyConfigChange: () => {},
@@ -493,6 +559,7 @@ export function createPreloadState(): PreloadState {
     onOpenGateway: async () => {},
     onOpenDiagnostics: async () => {},
     onOpenOrchestratorRoles: async () => {},
+    onOpenPickerGroups: async () => {},
   };
 }
 
@@ -534,6 +601,14 @@ export const storageAPI = {
     expectedRevision === undefined
       ? ipcRenderer.invoke('storage:reset-orchestrator-roles-config')
       : ipcRenderer.invoke('storage:reset-orchestrator-roles-config', expectedRevision),
+  getPickerGroups: (): Promise<ActionResult & PickerGroupsPayload> => ipcRenderer.invoke('storage:get-picker-groups'),
+  savePickerGroups: (
+    config: PickerGroupsConfig,
+    expectedRevision?: string,
+  ): Promise<ActionResult & PickerGroupsPayload> =>
+    expectedRevision === undefined
+      ? ipcRenderer.invoke('storage:save-picker-groups', config)
+      : ipcRenderer.invoke('storage:save-picker-groups', config, expectedRevision),
   setNativeRoles: (
     name: string,
     nativeRoles: ('orchestrator' | 'executor')[],

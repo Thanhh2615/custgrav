@@ -1383,6 +1383,88 @@ describe('IDE Cloud Code catalog and picker groups', () => {
     expect(ultraEntry.thinkingLevel).toBe(6);
     expect(ultraEntry.thinkingBudget).toBe(16_384);
     assertValidFetchAvailableModelsProtoJson(cloud);
+  });
+
+  it('caps catalog maxOutputTokens to preserve input message headroom for legacy contextWindow-1 and small context windows', async () => {
+    const modelsFixture = [
+      {
+        name: 'models/custom/codebuddy/deepseek-v4.1-flash',
+        displayName: 'CodeBuddy Clamped Legacy',
+        externalModelName: 'codebuddy/deepseek-v4.1-flash',
+        provider: 'custom',
+        apiFormat: 'openai',
+        apiUrl: 'http://127.0.0.1:8080/v1',
+        apiKey: '',
+        contextWindow: 300_000,
+        maxOutputTokens: 299_999,
+      },
+      {
+        name: 'models/custom/local-deepseek-small',
+        displayName: 'Local DeepSeek Small',
+        externalModelName: 'deepseek-r1:8b',
+        provider: 'ollama',
+        apiFormat: 'openai',
+        apiUrl: 'http://127.0.0.1:11434/v1',
+        apiKey: '',
+        contextWindow: 16_384,
+      },
+      {
+        name: 'models/custom/codebuddy/deepseek-v4.1-flash-sg',
+        displayName: 'CodeBuddy Valid SG',
+        externalModelName: 'codebuddy/deepseek-v4.1-flash-sg',
+        provider: 'custom',
+        apiFormat: 'openai',
+        apiUrl: 'http://127.0.0.1:8080/v1',
+        apiKey: '',
+        contextWindow: 300_000,
+        maxOutputTokens: 128_000,
+      },
+    ];
+    const cloud = requestModels(
+      '/v1internal:fetchAvailableModels',
+      { models: {}, agentModelSorts: [] },
+      undefined,
+      {},
+      { models: modelsFixture, captureHandler: () => {} },
+    ) as { models: Record<string, Record<string, unknown>> };
+    const byLabel = new Map<string, Record<string, unknown>>();
+    for (const entry of Object.values(cloud.models || {})) {
+      if (typeof entry?.displayName === 'string') byLabel.set(entry.displayName, entry);
+    }
+
+    expect(byLabel.get('CodeBuddy Clamped Legacy')).toMatchObject({
+      maxTokens: 300_000,
+      maxOutputTokens: 150_000,
+    });
+    expect(byLabel.get('Local DeepSeek Small')).toMatchObject({
+      maxTokens: 16_384,
+      maxOutputTokens: 8_192,
+    });
+    expect(byLabel.get('CodeBuddy Valid SG')).toMatchObject({
+      maxTokens: 300_000,
+      maxOutputTokens: 128_000,
+    });
+    assertValidFetchAvailableModelsProtoJson(cloud);
+
+    const { safeCatalogMaxOutputTokens } = await import('@custgrav/kernel');
+    expect(safeCatalogMaxOutputTokens(300_000, 299_999)).toBe(150_000);
+    expect(safeCatalogMaxOutputTokens(300_000, 128_000)).toBe(128_000);
+    expect(safeCatalogMaxOutputTokens(300_000, 0)).toBe(16_384);
+    expect(safeCatalogMaxOutputTokens(300_000, Number.NaN)).toBe(16_384);
+    expect(safeCatalogMaxOutputTokens(1, 32_768)).toBe(1);
+
+    const { mapListedCustomModel } = await import('../src/engine/catalog-injector');
+    const listedLegacy = mapListedCustomModel(modelsFixture[0] as CustomModel);
+    expect(listedLegacy.inputTokenLimit).toBe(300_000);
+    expect(listedLegacy.outputTokenLimit).toBe(150_000);
+    const listedZeroOutput = mapListedCustomModel({
+      ...(modelsFixture[0] as CustomModel),
+      maxOutputTokens: 0,
+    });
+    expect(listedZeroOutput.outputTokenLimit).toBe(16_384);
+  });
+
+  it('re-validates catalogThinkingConfig and toProtoInt32 edge cases', async () => {
 
     const { catalogThinkingConfig, toProtoInt32 } = await import('../src/engine/server');
     expect(toProtoInt32(9_999_999_999.9, 128_000)).toBe(2_147_483_647);

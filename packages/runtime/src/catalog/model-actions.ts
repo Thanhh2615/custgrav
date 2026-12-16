@@ -37,6 +37,11 @@ import {
   statusError,
   type OrchestratorRolesConfig,
 } from '../vault/model-store';
+import {
+  computePickerGroupsRevision,
+  loadPickerGroupsConfigState,
+  savePickerGroupsConfigAsync,
+} from '../vault/picker-groups-store';
 
 interface OverviewSourceModel {
   name?: unknown;
@@ -437,6 +442,28 @@ export function createModelActions(
       return {
         success: true,
         ...buildOrchestratorRolesPayload(manager, dataDir, config, 'default', options?.nativeModelCapacity),
+      };
+    },
+    'storage:get-picker-groups': () => {
+      const dataDir = path.dirname(manager.store.filename);
+      const { config, source } = loadPickerGroupsConfigState(dataDir);
+      return {
+        success: true,
+        config,
+        configSource: source,
+        revision: computePickerGroupsRevision(source, config),
+      };
+    },
+    'storage:save-picker-groups': async (payload: unknown, expectedRevision?: unknown) => {
+      const dataDir = path.dirname(manager.store.filename);
+      const config = await (expectedRevision === undefined
+        ? savePickerGroupsConfigAsync(dataDir, payload)
+        : savePickerGroupsConfigAsync(dataDir, payload, { expectedRevision }));
+      return {
+        success: true,
+        config,
+        configSource: 'file' as const,
+        revision: computePickerGroupsRevision('file', config),
       };
     },
     'storage:refresh-model-metadata': (name: unknown, externalModelName?: unknown) => {

@@ -13,6 +13,7 @@ exports.hasExplicitThinkingConfig = hasExplicitThinkingConfig;
 exports.nativeCheckpointConfig = nativeCheckpointConfig;
 exports.nativeModelExperiments = nativeModelExperiments;
 exports.nativeCatalogCapabilities = nativeCatalogCapabilities;
+exports.safeCatalogMaxOutputTokens = safeCatalogMaxOutputTokens;
 exports.detectModelCapabilities = detectModelCapabilities;
 exports.detectModelCapabilitiesByName = detectModelCapabilitiesByName;
 /** Extra room for the native checkpoint prompt and a final tool result. */
@@ -119,6 +120,18 @@ function nativeCatalogCapabilities(model) {
         maxTokens: Math.max(cap.maxTokens, exports.NATIVE_DEFAULT_CHECKPOINT_THRESHOLD + Math.max(40000, cap.maxOutputTokens)),
     };
 }
+/** Caps catalog-advertised output tokens so Antigravity always retains usable input headroom. */
+function safeCatalogMaxOutputTokens(maxTokens, maxOutputTokens, fallback = 16384) {
+    const safeFallback = typeof fallback === 'number' && Number.isFinite(fallback) && fallback >= 1 ? Math.floor(fallback) : 1;
+    const normalizedOutput = typeof maxOutputTokens === 'number' && Number.isFinite(maxOutputTokens) && maxOutputTokens >= 1
+        ? Math.floor(maxOutputTokens)
+        : safeFallback;
+    if (typeof maxTokens !== 'number' || !Number.isFinite(maxTokens) || maxTokens < 1) {
+        return normalizedOutput;
+    }
+    const maxSafe = Math.max(1, Math.floor(maxTokens / 2));
+    return Math.min(normalizedOutput, maxSafe);
+}
 /** Detects model capabilities from a custom model config object. */
 function detectModelCapabilities(m, includeDisplayName = true) {
     const nameLower = (m.name || '').toLowerCase();
@@ -139,7 +152,8 @@ function detectModelCapabilities(m, includeDisplayName = true) {
         (includeDisplayName && exports.DEEPSEEK_PATTERN.test(displayLower));
     const isClaude = m.provider === 'anthropic' || exports.CLAUDE_PATTERN.test(nameLower) || exports.CLAUDE_PATTERN.test(extLower);
     const maxTokens = m.contextWindow ?? (isClaude ? 200000 : 1048576);
-    const maxOutputTokens = m.maxOutputTokens ?? (isDeepSeek ? 32768 : isThinking ? 32768 : 16384);
+    const defaultMaxOutput = isDeepSeek ? 32768 : isThinking ? 32768 : 16384;
+    const maxOutputTokens = m.maxOutputTokens ?? safeCatalogMaxOutputTokens(maxTokens, defaultMaxOutput);
     const allNames = `${nameLower} ${extLower} ${displayLower}`;
     const supportsImages = m.supportsVision ??
         (m.provider === 'anthropic' ||

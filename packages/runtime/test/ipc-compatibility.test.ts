@@ -186,6 +186,8 @@ describe('standalone custom model addon', () => {
       'storage:get-orchestrator-roles-config',
       'storage:save-orchestrator-roles-config',
       'storage:reset-orchestrator-roles-config',
+      'storage:get-picker-groups',
+      'storage:save-picker-groups',
       'storage:refresh-model-metadata',
       'storage:restart-runtime',
     ]);

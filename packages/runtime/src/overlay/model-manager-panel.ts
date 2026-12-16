@@ -12,8 +12,10 @@ import {
   ModelManagerPanel,
   ModelMetadataRefreshResult,
   NORMAL_REASONING_EFFORTS,
+  OpenPickerGroupsOptions,
   OrchestratorRolesPayload,
   PendingApplyScope,
+  PickerGroupsConfig,
   PreloadState,
   ProviderPreset,
   assertIpcArray,
@@ -45,6 +47,7 @@ import {
   openModal,
   readJson,
   readNumber,
+  readPickerGroupsCache,
   readUiPrefs,
   reasoningEffortLevels,
   reasoningEffortMessage,
@@ -75,6 +78,7 @@ import {
   uiNumber,
 } from './i18n';
 import { createGoogleAccountPanel } from './google-fleet-panel';
+import { openPickerGroupsModal, refreshPickerGroupsFromServer, syncModelGroupAssignment } from './picker-groups-modal';
 import {
   beginRolesConfigGeneration,
   computeNextSwarmConfigForToggle,
@@ -252,6 +256,7 @@ export function createModelManagerPanel(state: PreloadState, googleFleet: Google
         ].map((row) => row.dataset.modelName);
         setStatus(status, message('models.deletingStatus'));
         requireSuccess(await storageAPI.deleteCustomModel(model.name));
+        void refreshPickerGroupsFromServer(state);
         state.onNotifyConfigChange(
           'new-session',
           message('models.deletedNotice', { name: model.displayName || model.name }),
@@ -1185,6 +1190,82 @@ export function createModelManagerPanel(state: PreloadState, googleFleet: Google
         ],
         String(seedModel?.enabled !== false),
       );
+      const pickerGroupField = element('label', 'agy-field agy-span-all');
+      pickerGroupField.append(element('span', '', message('models.pickerGroup')));
+      const pickerGroupSelect = element('select', 'no-focus-ring') as HTMLSelectElement;
+      pickerGroupSelect.id = 'agy-model-picker-group';
+      pickerGroupField.append(pickerGroupSelect);
+      attachFieldInfo(pickerGroupSelect, message('models.pickerGroupInfo'));
+      const pickerGroupHead = pickerGroupField.querySelector<HTMLElement>(':scope > .agy-field-head');
+      const manageGroupsLink = element(
+        'button',
+        'agy-btn agy-button agy-button-xs agy-btn-ghost',
+        message('models.pickerGroupManage'),
+      ) as HTMLButtonElement;
+      manageGroupsLink.id = 'agy-model-manage-groups';
+      manageGroupsLink.type = 'button';
+      manageGroupsLink.style.marginLeft = 'auto';
+      if (pickerGroupHead) {
+        pickerGroupHead.classList.add('agy-picker-group-field-head');
+        pickerGroupHead.append(manageGroupsLink);
+      } else {
+        pickerGroupField.append(manageGroupsLink);
+      }
+      modelOptionsGrid.append(pickerGroupField);
+
+      const initialModelMemberKey = mode === 'edit' && existing?.name ? `custom:${existing.name}` : '';
+      let initialPickerGroupId = '';
+      let pickerGroupTouched = false;
+      const populatePickerGroupSelect = (cfg: PickerGroupsConfig, keepSelection: boolean) => {
+        const currentVal = keepSelection ? pickerGroupSelect.value : '';
+        const ownerId = initialModelMemberKey
+          ? cfg.groups.find((g) => g.members.includes(initialModelMemberKey))?.id || ''
+          : '';
+        initialPickerGroupId = ownerId;
+        const noneOpt = element('option', '', message('models.pickerGroupNone')) as HTMLOptionElement;
+        noneOpt.value = '';
+        const groupOpts = cfg.groups.map((g) => {
+          const opt = element('option', '', g.name) as HTMLOptionElement;
+          opt.value = g.id;
+          return opt;
+        });
+        pickerGroupSelect.replaceChildren(noneOpt, ...groupOpts);
+        const preferred = keepSelection && pickerGroupTouched ? currentVal : ownerId;
+        pickerGroupSelect.value = cfg.groups.some((g) => g.id === preferred) ? preferred : '';
+      };
+      pickerGroupSelect.addEventListener('change', () => {
+        pickerGroupTouched = true;
+      });
+      const cachedGroups = state.pickerGroupsConfig?.config ||
+        readPickerGroupsCache() || { schemaVersion: 1, groups: [] };
+      populatePickerGroupSelect(cachedGroups, false);
+      void storageAPI
+        .getPickerGroups()
+        .then((payload) => {
+          if (!body.isConnected || !payload?.config || !Array.isArray(payload.config.groups)) return;
+          state.pickerGroupsConfig = {
+            success: true,
+            config: payload.config,
+            configSource: payload.configSource || 'default',
+            revision: payload.revision,
+          };
+          populatePickerGroupSelect(payload.config, pickerGroupTouched);
+        })
+        .catch(() => {
+          /* ignore non-critical picker group preload errors */
+        });
+      manageGroupsLink.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        void openPickerGroups({
+          stacked: true,
+          onSaved: (saved) => {
+            if (body.isConnected) {
+              populatePickerGroupSelect(saved.config, true);
+            }
+          },
+        });
+      });
       modelSection.append(modelIdentityGrid, discoveryPanel, modelOptionsGrid);
 
       const googleConfig = element('div', 'agy-subcard');
@@ -1697,7 +1778,7 @@ export function createModelManagerPanel(state: PreloadState, googleFleet: Google
           typeof effectiveContext === 'number' &&
           nextMaxOutput >= effectiveContext
         ) {
-          nextMaxOutput = effectiveContext > 1 ? effectiveContext - 1 : undefined;
+          nextMaxOutput = undefined;
         }
         const canUpdateMaxOutput =
           !maxOutput.value.trim() ||
@@ -2305,7 +2386,7 @@ export function createModelManagerPanel(state: PreloadState, googleFleet: Google
           config.maxOutputTokens >= config.contextWindow &&
           (mode !== 'discover' || !maxOutput.value.trim())
         ) {
-          config.maxOutputTokens = config.contextWindow > 1 ? config.contextWindow - 1 : undefined;
+          delete config.maxOutputTokens;
         }
         delete config.originalName;
         delete config.copyFrom;
@@ -2748,6 +2829,17 @@ export function createModelManagerPanel(state: PreloadState, googleFleet: Google
         async () => {
           const payload = modelConfig(modelId.value, displayName.value.trim());
           requireSuccess(await storageAPI.saveCustomModel(payload), message('models.saveFailed'));
+          const canonicalSavedName = payload.name.startsWith('models/') ? payload.name : `models/${payload.name}`;
+          const desiredGroupId = pickerGroupSelect.value;
+          if (desiredGroupId !== initialPickerGroupId) {
+            try {
+              await syncModelGroupAssignment(state, canonicalSavedName, desiredGroupId);
+            } catch {
+              /* model already saved; do not block dialog close on group sync error */
+            }
+          } else if (mode === 'edit' && existing?.name && existing.name !== canonicalSavedName) {
+            void refreshPickerGroupsFromServer(state);
+          }
           const changeScope = classifyModelSaveScope(payload, existing, mode);
           state.onNotifyConfigChange(
             changeScope,
@@ -3405,6 +3497,10 @@ export function createModelManagerPanel(state: PreloadState, googleFleet: Google
     await openRolesSwarmModal({ state, modelsChanged });
   }
 
+  async function openPickerGroups(options?: OpenPickerGroupsOptions): Promise<void> {
+    await openPickerGroupsModal(state, options);
+  }
+
   return {
     modelsChanged,
     renderCustomModelsList,
@@ -3414,5 +3510,6 @@ export function createModelManagerPanel(state: PreloadState, googleFleet: Google
     openDiagnostics,
     openGateway,
     openOrchestratorRoles,
+    openPickerGroups,
   };
 }

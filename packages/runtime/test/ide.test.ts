@@ -284,6 +284,37 @@ describe('verified IDE endpoint adapter', () => {
     expect(configureIde({ ...f, action: 'restore' }).launcherRestored).toBe(true);
     expect(fs.readFileSync(launcher)).toEqual(original);
   });
+  it('recognizes IDE 2.10.0 release commit with the 2.9.0 hub launcher layout and rejects mismatched version/commit', () => {
+    const { f, launcher } = hub290Fixture();
+    const product = path.join(f.app, 'product.json');
+    put(
+      product,
+      fs
+        .readFileSync(product, 'utf8')
+        .replace('021820754b38bd33967f549fa46e3962c493e320', 'e712547946e22d9e25f4b8d2c262da5f6862ac8b')
+        .replace('"ideVersion":"2.9.0"', '"ideVersion":"2.10.0"'),
+    );
+    const original = fs.readFileSync(launcher);
+    expect(inspectIde(f)).toMatchObject({ declaredBy: 'core:antigravity-ide-2.6.0', ideVersion: '2.10.0' });
+    expect(configureIde({ ...f, action: 'apply' })).toMatchObject({
+      applied: true,
+      ideVersion: '2.10.0',
+      launcherPatched: true,
+    });
+    expect(configureIde({ ...f, action: 'restore' }).launcherRestored).toBe(true);
+    expect(fs.readFileSync(launcher)).toEqual(original);
+    // Mismatched commit/version pairs must fail closed in both directions.
+    put(product, fs.readFileSync(product, 'utf8').replace('"ideVersion":"2.10.0"', '"ideVersion":"2.9.0"'));
+    expect(() => inspectIde(f)).toThrow('UNSUPPORTED_IDE');
+    put(
+      product,
+      fs
+        .readFileSync(product, 'utf8')
+        .replace('"ideVersion":"2.9.0"', '"ideVersion":"2.10.0"')
+        .replace('e712547946e22d9e25f4b8d2c262da5f6862ac8b', '021820754b38bd33967f549fa46e3962c493e320'),
+    );
+    expect(() => inspectIde(f)).toThrow('UNSUPPORTED_IDE');
+  });
   it('refuses a launcher that matches both the 2.6.0 and the 2.9.0 environment layouts', () => {
     const { f, launcher } = hub290Fixture();
     fs.appendFileSync(launcher, ',AGY_ENABLE_HUB:"1",ANTIGRAVITY_VSCODE_HOST:"1",ANTIGRAVITY_AUTH_SUCCESS_APP:n.env.uriScheme||"vscode"};');
