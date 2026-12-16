@@ -6,6 +6,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.3.1] — 2026-12-16
+
+### Added
+- **Picker Model Groups (`picker-groups-store.ts`, `picker-groups-menu.ts`, `picker-groups-modal.ts`):**
+  - Persistent atomic file-locked storage (`picker_groups.json` under the Antigravity config directory) supporting named custom + built-in model groups with revision checks (`409` optimistic concurrency protection) and corrupt-fallback recovery.
+  - Native-styled hoverable and keyboard-navigable group rows in the primary model picker (`layers`, custom multi-color SVG icons across 12 designs and 6 color palettes) placed strictly below ungrouped built-in/Orchestrator rows and above ungrouped custom models.
+  - XL no-blur Group Manager modal (`#agy-manage-groups`, `#agy-model-manage-groups`) featuring group creation, renaming, deletion, reordering, 5 filter pills (`All`, `Selected`, `Ungrouped`, `Built-in`, `Custom`), bulk select/clear, auto-group ungrouped custom models by provider, manual built-in model name entry, live picker preview, and stacked integration inside Add/Edit Model.
+  - Summary subtitles showing the most recently used model in each group (falling back to the first member when never clicked) and a Quick Model Settings icon button in the primary model picker header.
+  - Full EN/VI localization including `groups.pickerMenuAria` (`aria-label` on group flyout panels) and `groups.savedNotice` status confirmation on `#agy-main-status`.
+- **Built-In Thinking Effort Cascade in Group Flyouts (`picker-observer.ts`, `picker-groups-menu.ts`):**
+  - Built-in effort-capable models placed inside picker groups open a native-matched Thinking Effort submenu cascade bound cleanly to Antigravity's Base UI effort popup (`pointerdown`/`mousedown` proxy, async React portal cancellation, microtask stray-popup cleanup, and `Escape`/`ArrowLeft` dismiss).
+- **Antigravity 2.41.1 & IDE 2.10.0 Compatibility (`host-dom-labels.ts`, `context-usage-preload.ts`, `ide.mjs`, `google-native-client.ts`, `up.mjs`):**
+  - Expanded host label detection and context-usage `aria-label` selectors across 15 Antigravity 2.41.1 locales (`en`, `vi`, `ja`, `de`, `ko`, `zh-CN`, `zh-TW`, `fr`, `es`, `pt-BR`, `ru`, `it`, `pl`, `tr`, `th`) plus exclusion of Antigravity 2.41.1 header action buttons.
+  - Updated Antigravity IDE native Windows support through `2.10.0` (verified binary hash and `2.5.5-2.10.0` client allowlist) and desktop `patchLanguageServer` routing via `custgrav up`.
+- **Cloud Code Media RPC Passthrough (`google-forwarder.ts`):**
+  - Added `uploadMedia` and `lookupMedia` passthrough handlers with >64 KiB upload bypass and extended timeout handling (`300s`).
+
+### Changed
+- **Overlay Refactoring & Code Hygiene (`theme-and-dom.ts`, `picker-groups-menu.ts`, `picker-observer.ts`):**
+  - Extracted shared `NATIVE_EFFORT_WORD_RE`, `ROLE_SUBMENU_PREFIX_RE`, `canonicalPickerMemberKey`, `ensureBodyPanelZIndex`, and `positionAnchoredFlyoutPanel` helpers into `theme-and-dom.ts`.
+  - Extracted `attachMemberEffortCascade` in `picker-groups-menu.ts` across custom and built-in flyout members, and unified `mountGlassEffortPanel` / `focusActivePanelOption` inside `mountPickerMenuController` for both custom reasoning panels and mirrored native effort panels.
+- **Pixel-Exact Antigravity 2.41.1 Geometry & Output Cap Safety:**
+  - Aligned custom/group picker rows, popout `text-compact` sizing, border radius tokens, and icon spacing (`4px 8px` row padding) with native Antigravity 2.41.1 rows while excluding informational `createInfoIcon` SVGs from native model-icon classification.
+  - Added `safeCatalogMaxOutputTokens` normalization across `capabilities.ts`, `catalog-injector.ts`, and `model-management.ts`.
+
+### Fixed
+- **Colliding Custom DisplayName & `Main Agent` Guards (`picker-observer.ts`, `picker-groups-menu.ts`):**
+  - Prevented unlabeled custom models whose `displayName` matches built-in effort-group rows from colliding with native built-in entries or misclassifying `Main Agent` as a built-in model, while failing closed on native-icon rows/triggers.
+- **Built-In Effort Navigation & Async Portal Leaks (`picker-observer.ts`):**
+  - Fixed `initialFocus`, `Home`, `End`, `ArrowDown`, and `ArrowUp` inside mirrored native effort panels so disabled (`aria-disabled="true"` / `disabled`) options are skipped cleanly even when the checked option itself is disabled.
+- **Modal Validation, Last-Used Storage Cap & `isHostByokBadgeActive`:**
+  - Relaxed modal group ID validation to preserve hand-edited uppercase IDs (such as `"Coding"`) while enforcing case-insensitive uniqueness, truncated normalized group names to `MAX_GROUP_NAME_LENGTH` before duplicate-name checks, and aligned `isValidLastUsedMemberKey` with the store's `240`-character limit.
+  - Fixed `isHostByokBadgeActive` false positives on multilingual pending-relaunch / negated API-key status strings (`ja`, `de`, `ko`, `zh-CN`, `vi`, `th`, `tr`), Turkish `İ` case-folding, and French curly apostrophes (`’`).
+
+### Security
+- **Parent-Directory Symlink Guard (`file-resolver.ts`):**
+  - Added per-segment `lstatSync` symlink verification across `storage.json` parent directories (including `Antigravity IDE` paths) before reading host storage metadata.
+
 ## [2.3.0] — 2026-12-15
 
 ### Added
@@ -193,6 +231,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Standalone Hub:** Centralized multi-provider routing, browser console, request/session history, replay, and cost estimation.
 - **CustGrav Identity:** Dark-glass CustGrav logo (`brand/logo.png`), repository alignment with `Thanhh2615/CustGrav`, and English/Vietnamese documentation.
 
-[Unreleased]: https://github.com/Thanhh2615/CustGrav/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/Thanhh2615/CustGrav/compare/v2.3.1...HEAD
+[2.3.1]: https://github.com/Thanhh2615/CustGrav/releases/tag/v2.3.1
 [2.0.0]: https://github.com/Thanhh2615/CustGrav/releases/tag/v2.0.0
 [1.0.0]: https://github.com/Thanhh2615/CustGrav/commits/main
