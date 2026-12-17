@@ -118,8 +118,15 @@ export declare function collectOptedInOrchestratorRoleIds(models: CustomModel[],
 }): OrchestratorRoleIds;
 /** Read-only check for upstream `use-aicode-mendel` flag. Returns undefined when absent. */
 export declare function detectAicodeMendelFlag(upstream: unknown): boolean | undefined;
-/** Forward the native model catalog and add saved models; any upstream failure lists saved models only. */
-export declare function forwardCloudCodeCatalog(req: http.IncomingMessage, res: http.ServerResponse, body: Buffer, targetUrl: string, buildCatalog: (upstream: unknown) => Record<string, unknown>, deps: CatalogForwardDeps, onUpstreamCatalog?: (upstream: unknown) => void): void;
+/** Return true when an upstream Cloud Code catalog payload contains at least one native model entry. */
+export declare function hasUpstreamCatalogModels(upstream: unknown): boolean;
+/**
+ * Forward the native model catalog and add saved models.
+ * On upstream failure, reuse a caller-scoped cached native catalog when available so transient
+ * Google outages do not wipe built-in models from the host's in-memory catalog; otherwise list
+ * saved models only.
+ */
+export declare function forwardCloudCodeCatalog(req: http.IncomingMessage, res: http.ServerResponse, body: Buffer, targetUrl: string, buildCatalog: (upstream: unknown) => Record<string, unknown>, deps: CatalogForwardDeps, onUpstreamCatalog?: (upstream: unknown) => void, getFallbackCatalog?: () => unknown): void;
 /** Forward AICode `:fetchConfig` and append opted-in catalog IDs to `orchestrator-model-roles` only. */
 export declare function forwardAICodeFetchConfig(req: http.IncomingMessage, res: http.ServerResponse, body: Buffer, targetUrl: string, roleIds: OrchestratorRoleIds, inspectExperimentsFlags: (upstream: unknown) => void, deps: CatalogForwardDeps, policy?: OrchestratorRolesPolicy, onOutcome?: (outcome: RoleForwardOutcome) => void): void;
 /** Forward `/v1internal:listExperiments` and append opted-in catalog IDs to `orchestrator-model-roles` only. */

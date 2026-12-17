@@ -190,6 +190,7 @@ import {
   forwardAICodeFetchConfig as forwardAICodeFetchConfigImpl,
   forwardCloudCodeCatalog as forwardCloudCodeCatalogImpl,
   forwardCloudCodeExperiments as forwardCloudCodeExperimentsImpl,
+  hasUpstreamCatalogModels,
   mapListedCustomModel,
   resolveModelProviderForCatalog,
   type RoleForwardOutcome,
@@ -752,8 +753,11 @@ function catalogForwardDeps() {
 
 const NATIVE_CATALOG_MAX_CALLERS = 128;
 const NATIVE_CATALOG_TTL_MS = 3_600_000;
+const CACHED_UPSTREAM_CATALOG_MAX_ENTRIES = 16;
+const CACHED_UPSTREAM_CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_ROLE_LOG_SIGNATURES = 128;
 const nativeCatalogByCaller = new Map<string, { ids: Set<string>; expiresAt: number }>();
+const cachedUpstreamCatalogByScope = new Map<string, { catalog: Record<string, unknown>; expiresAt: number }>();
 const seedDriftByCaller = new Map<string, boolean>();
 
 const FALLBACK_ORCHESTRATOR_ROLES_CONFIG: import('../vault/schema-validator').OrchestratorRolesConfig = {
@@ -812,6 +816,7 @@ function syncOrchestratorRolesDiagnostics(): void {
 
 function resetOrchestratorRolesState(): void {
   nativeCatalogByCaller.clear();
+  cachedUpstreamCatalogByScope.clear();
   seedDriftByCaller.clear();
   aicodeMendelActive = false;
   roleTelemetry = createInitialRoleTelemetry();
@@ -821,6 +826,71 @@ function resetOrchestratorRolesState(): void {
 function resolveCallerScopeKey(headers: http.IncomingHttpHeaders): string {
   const digest = typeof callerKey === 'function' ? callerKey(headers) : undefined;
   return digest || 'default';
+}
+
+function resolveCatalogCacheScopeKey(headers: http.IncomingHttpHeaders, targetUrl: string): string {
+  let origin = targetUrl;
+  try {
+    origin = new URL(targetUrl).origin;
+  } catch {
+    // Keep raw targetUrl when not a full URL.
+  }
+  return `${resolveCallerScopeKey(headers)}|${origin}`;
+}
+
+function cloneJsonValue<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function pruneExpiredCacheEntries<T extends { expiresAt: number }>(cache: Map<string, T>, now = Date.now()): void {
+  for (const [key, entry] of cache) {
+    if (entry.expiresAt <= now) cache.delete(key);
+  }
+}
+
+function isNonEmptyUpstreamCatalog(upstream: unknown): upstream is Record<string, unknown> {
+  if (typeof hasUpstreamCatalogModels === 'function') return hasUpstreamCatalogModels(upstream);
+  if (!upstream || typeof upstream !== 'object' || Array.isArray(upstream)) return false;
+  const record = upstream as Record<string, unknown>;
+  for (const key of ['models', 'availableModels', 'available_models'] as const) {
+    const collection = record[key];
+    if (Array.isArray(collection) && collection.length > 0) return true;
+    if (collection && typeof collection === 'object' && !Array.isArray(collection)) {
+      if (Object.keys(collection).length > 0) return true;
+    }
+  }
+  return false;
+}
+
+function recordCachedUpstreamCatalog(headers: http.IncomingHttpHeaders, targetUrl: string, upstream: unknown): void {
+  if (!isNonEmptyUpstreamCatalog(upstream)) return;
+  const now = Date.now();
+  pruneExpiredCacheEntries(cachedUpstreamCatalogByScope, now);
+  const scopeKey = resolveCatalogCacheScopeKey(headers, targetUrl);
+  cachedUpstreamCatalogByScope.delete(scopeKey);
+  cachedUpstreamCatalogByScope.set(scopeKey, {
+    catalog: cloneJsonValue(upstream),
+    expiresAt: now + CACHED_UPSTREAM_CATALOG_TTL_MS,
+  });
+  while (cachedUpstreamCatalogByScope.size > CACHED_UPSTREAM_CATALOG_MAX_ENTRIES) {
+    const oldest = cachedUpstreamCatalogByScope.keys().next().value;
+    if (oldest === undefined) break;
+    cachedUpstreamCatalogByScope.delete(oldest);
+  }
+}
+
+function getCachedUpstreamCatalog(
+  headers: http.IncomingHttpHeaders,
+  targetUrl: string,
+): Record<string, unknown> | undefined {
+  const now = Date.now();
+  pruneExpiredCacheEntries(cachedUpstreamCatalogByScope, now);
+  const scopeKey = resolveCatalogCacheScopeKey(headers, targetUrl);
+  const entry = cachedUpstreamCatalogByScope.get(scopeKey);
+  if (!entry) return undefined;
+  cachedUpstreamCatalogByScope.delete(scopeKey);
+  cachedUpstreamCatalogByScope.set(scopeKey, entry);
+  return cloneJsonValue(entry.catalog);
 }
 
 function pruneExpiredNativeCatalogs(now = Date.now()): void {
@@ -1061,8 +1131,18 @@ function forwardCloudCodeCatalog(
   body: Buffer,
   targetUrl: string,
 ): void {
-  forwardCloudCodeCatalogImpl(req, res, body, targetUrl, customCloudCodeCatalog, catalogForwardDeps(), (upstream) =>
-    recordObservedNativeCatalog(req.headers, upstream),
+  forwardCloudCodeCatalogImpl(
+    req,
+    res,
+    body,
+    targetUrl,
+    customCloudCodeCatalog,
+    catalogForwardDeps(),
+    (upstream) => {
+      recordObservedNativeCatalog(req.headers, upstream);
+      recordCachedUpstreamCatalog(req.headers, targetUrl, upstream);
+    },
+    () => getCachedUpstreamCatalog(req.headers, targetUrl),
   );
 }
 

@@ -9,6 +9,7 @@ exports.catalogThinkingConfig = catalogThinkingConfig;
 exports.buildCloudCodeCatalog = buildCloudCodeCatalog;
 exports.collectOptedInOrchestratorRoleIds = collectOptedInOrchestratorRoleIds;
 exports.detectAicodeMendelFlag = detectAicodeMendelFlag;
+exports.hasUpstreamCatalogModels = hasUpstreamCatalogModels;
 exports.forwardCloudCodeCatalog = forwardCloudCodeCatalog;
 exports.forwardAICodeFetchConfig = forwardAICodeFetchConfig;
 exports.forwardCloudCodeExperiments = forwardCloudCodeExperiments;
@@ -358,8 +359,29 @@ function prepareMetadataForwardHeaders(req, body, parsedUrl) {
     }
     return fwdHeaders;
 }
-/** Forward the native model catalog and add saved models; any upstream failure lists saved models only. */
-function forwardCloudCodeCatalog(req, res, body, targetUrl, buildCatalog, deps, onUpstreamCatalog) {
+/** Return true when an upstream Cloud Code catalog payload contains at least one native model entry. */
+function hasUpstreamCatalogModels(upstream) {
+    if (!upstream || typeof upstream !== 'object' || Array.isArray(upstream))
+        return false;
+    const record = upstream;
+    for (const key of ['models', 'availableModels', 'available_models']) {
+        const collection = record[key];
+        if (Array.isArray(collection) && collection.length > 0)
+            return true;
+        if (collection && typeof collection === 'object' && !Array.isArray(collection)) {
+            if (Object.keys(collection).length > 0)
+                return true;
+        }
+    }
+    return false;
+}
+/**
+ * Forward the native model catalog and add saved models.
+ * On upstream failure, reuse a caller-scoped cached native catalog when available so transient
+ * Google outages do not wipe built-in models from the host's in-memory catalog; otherwise list
+ * saved models only.
+ */
+function forwardCloudCodeCatalog(req, res, body, targetUrl, buildCatalog, deps, onUpstreamCatalog, getFallbackCatalog) {
     const parsedUrl = new URL(req.url, targetUrl);
     const fwdHeaders = prepareMetadataForwardHeaders(req, body, parsedUrl);
     let responded = false;
@@ -373,12 +395,28 @@ function forwardCloudCodeCatalog(req, res, body, targetUrl, buildCatalog, deps, 
         if (responded || res.headersSent || res.writableEnded || res.destroyed || res.socket?.destroyed)
             return;
         responded = true;
-        // Log the reason: otherwise a missing native list only shows up as a picker with saved models.
+        let effectiveCatalog = catalog;
+        let reusedCachedCatalog = false;
+        if (failure && typeof getFallbackCatalog === 'function') {
+            try {
+                const cached = getFallbackCatalog();
+                if (hasUpstreamCatalogModels(cached)) {
+                    effectiveCatalog = cached;
+                    reusedCachedCatalog = true;
+                }
+            }
+            catch {
+                // Fallback lookup errors must never break catalog forwarding.
+            }
+        }
+        // Log the reason: otherwise a missing or stale native list is opaque during outages.
         if (failure) {
-            deps.log.warn(`[Proxy] Native model catalog unavailable from ${parsedUrl.host} (${failure}); listing saved models only.`);
+            deps.log.warn(reusedCachedCatalog
+                ? `[Proxy] Native model catalog unavailable from ${parsedUrl.host} (${failure}); reusing cached native catalog with saved models.`
+                : `[Proxy] Native model catalog unavailable from ${parsedUrl.host} (${failure}); listing saved models only.`);
         }
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(buildCatalog(catalog)));
+        res.end(JSON.stringify(buildCatalog(effectiveCatalog)));
     };
     googleReq = deps.httpsRequest(parsedUrl, { method: req.method, headers: fwdHeaders }, (googleRes) => {
         const chunks = [];

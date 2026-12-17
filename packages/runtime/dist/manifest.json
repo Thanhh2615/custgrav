@@ -39,7 +39,7 @@
     },
     {
       "path": "engine/catalog-injector.js",
-      "sha256": "505c3bfde08631beaf64967d3417d18e20b423adab8d93ca0052637834872dbe"
+      "sha256": "ecee7c4b7458a9ef744186264db65b1095f6bbbebe0fcffa9ad95e6943790df6"
     },
     {
       "path": "engine/chat-context.js",
@@ -123,7 +123,7 @@
     },
     {
       "path": "engine/server.js",
-      "sha256": "60494747df8c961db45c7aac7f250bae3b87c7009b14d6d5c9ae9a6cd6aa6a63"
+      "sha256": "b8886574e34c5217e5d400095c70555672a8618fc13e531da159cae6b2704ff8"
     },
     {
       "path": "engine/shared.js",

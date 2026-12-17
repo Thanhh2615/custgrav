@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { listenProxy } from '../src/engine/listen';
-import { CloudCodeRouting } from '../src/engine/cloud-code-routing';
+import { CloudCodeRouting, callerKey } from '../src/engine/cloud-code-routing';
 import * as modelCatalog from '../src/engine/model-catalog';
 import * as protobufCodec from '../src/engine/protobuf-codec';
 import * as httpHelpers from '../src/engine/http-helpers';
@@ -120,6 +120,7 @@ async function fixture(
     './google-pool-failover': googlePoolFailover,
     './native-subagent-response': nativeSubagentResponse,
     './cloud-code-routing': {
+      callerKey,
       CloudCodeRouting: class extends CloudCodeRouting {
         constructor() {
           super(Date.now, lookup);
@@ -754,6 +755,180 @@ describe('buffered Google metadata forwarding', () => {
     expect(proxy.log.warn).toHaveBeenCalledWith(expect.stringContaining('Native model catalog unavailable'));
     expect(proxy.log.warn).toHaveBeenCalledWith(expect.stringContaining('HTTP 403'));
     expect(JSON.stringify(proxy.log.warn.mock.calls)).not.toContain('forwarding-fixture-token');
+  });
+
+  it('preserves cached native built-in models across transient fetchAvailableModels failures and isolates callers', async () => {
+    let callCount = 0;
+    const upstream = await serve((request, response) => {
+      request.resume();
+      request.on('end', () => {
+        callCount += 1;
+        if (callCount === 1) {
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end(
+            JSON.stringify({
+              models: {
+                'gemini-4-neon-xhigh': { displayName: 'Gemini 4 Neon', model: 'MODEL_PLACEHOLDER_M535' },
+              },
+              agentModelSorts: [{ displayName: 'Recommended', groups: [{ modelIds: ['gemini-4-neon-xhigh'] }] }],
+            }),
+          );
+          return;
+        }
+        if (callCount === 2) {
+          // Empty 200 payload must not wipe out the last-known-good cached native catalog.
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({ models: {} }));
+          return;
+        }
+        response.writeHead(503, { 'content-type': 'application/json' });
+        response.end('{"error":{"status":"UNAVAILABLE"}}');
+      });
+    });
+
+    const customModels: Record<string, unknown>[] = [
+      {
+        name: 'models/custom/local-test',
+        displayName: 'Local Test',
+        externalModelName: 'local-test',
+        provider: 'custom',
+        apiFormat: 'openai',
+        apiUrl: 'http://127.0.0.1:8080/v1',
+        apiKey: 'secret-key',
+        encrypted: true,
+        enabled: true,
+      },
+    ];
+    const proxy = await fixture(upstream, false, undefined, undefined, customModels);
+
+    const postWithAuth = (authHeader: string) =>
+      new Promise<{ status: number; body: Buffer }>((resolve, reject) => {
+        const req = http.request(
+          `${proxy.url}/v1internal:fetchAvailableModels`,
+          {
+            method: 'POST',
+            headers: {
+              authorization: authHeader,
+              'content-type': 'application/json',
+              'content-length': '2',
+            },
+          },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (c: Buffer) => chunks.push(c));
+            res.on('error', reject);
+            res.on('end', () => resolve({ status: res.statusCode || 0, body: Buffer.concat(chunks) }));
+          },
+        );
+        req.on('error', reject);
+        req.end('{}');
+      });
+
+    // 1. Warm up caller A with a valid native catalog.
+    const first = await postWithAuth('Bearer caller-a-token');
+    expect(first.status).toBe(200);
+    expect(JSON.parse(first.body.toString('utf8')).models).toMatchObject({
+      'gemini-4-neon-xhigh': { displayName: 'Gemini 4 Neon', model: 'MODEL_PLACEHOLDER_M535' },
+      'custom-local-test': { displayName: 'Local Test' },
+    });
+
+    // 2. Empty 200 response for caller A does not poison the cached native catalog.
+    const emptyRes = await postWithAuth('Bearer caller-a-token');
+    expect(emptyRes.status).toBe(200);
+
+    // 3. Transient 503 for caller A must reuse cached native catalog + latest custom models.
+    customModels.push({
+      name: 'models/custom/local-test-2',
+      displayName: 'Local Test 2',
+      externalModelName: 'local-test-2',
+      provider: 'custom',
+      apiFormat: 'openai',
+      apiUrl: 'http://127.0.0.1:8080/v1',
+      apiKey: 'secret-key',
+      encrypted: true,
+      enabled: true,
+    });
+    const fallbackA = await postWithAuth('Bearer caller-a-token');
+    expect(fallbackA.status).toBe(200);
+    expect(JSON.parse(fallbackA.body.toString('utf8')).models).toMatchObject({
+      'gemini-4-neon-xhigh': { displayName: 'Gemini 4 Neon', model: 'MODEL_PLACEHOLDER_M535' },
+      'custom-local-test': { displayName: 'Local Test' },
+      'custom-local-test-2': { displayName: 'Local Test 2' },
+    });
+    expect(proxy.log.warn).toHaveBeenCalledWith(expect.stringContaining('reusing cached native catalog'));
+
+    // 4. Caller B has no cached native catalog and must not receive caller A's native models on 503.
+    const fallbackB = await postWithAuth('Bearer caller-b-token');
+    expect(fallbackB.status).toBe(200);
+    const parsedB = JSON.parse(fallbackB.body.toString('utf8')) as { models: Record<string, unknown> };
+    expect(parsedB.models).not.toHaveProperty('gemini-4-neon-xhigh');
+    expect(parsedB.models).toHaveProperty('custom-local-test');
+  });
+
+  it('isolates cached native Cloud Code catalogs across different upstream origins on network failure', async () => {
+    let loadCalls = 0;
+    let failCatalog = false;
+    const upstream = await serve((request, response) => {
+      if (request.url === '/v1internal:fetchAvailableModels' && failCatalog) {
+        request.socket.destroy();
+        return;
+      }
+      request.resume();
+      request.on('end', () => {
+        if (request.url === '/v1internal:loadCodeAssist') {
+          loadCalls += 1;
+          response.writeHead(200, { 'content-type': 'application/json' });
+          // First loadCodeAssist selects daily-cloudcode-pa; second switches to cloudcode-pa.
+          response.end(JSON.stringify({ paidTier: { usesGcpTos: loadCalls === 2 } }));
+          return;
+        }
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(
+          JSON.stringify({
+            models: {
+              'daily-only-gemini': { displayName: 'Daily Gemini', model: 'MODEL_PLACEHOLDER_M535' },
+            },
+          }),
+        );
+      });
+    });
+
+    const proxy = await fixture(upstream, true, undefined, undefined, [
+      {
+        name: 'models/custom/local-origin',
+        displayName: 'Local Origin',
+        externalModelName: 'local-origin',
+        provider: 'custom',
+        apiFormat: 'openai',
+        apiUrl: 'http://127.0.0.1:8080/v1',
+        apiKey: 'secret-key',
+        encrypted: true,
+        enabled: true,
+      },
+    ]);
+
+    // 1. Route to daily-cloudcode-pa and warm its catalog cache.
+    expect((await post(`${proxy.url}/v1internal:loadCodeAssist`, '{}', false)).status).toBe(200);
+    const dailyOk = await post(`${proxy.url}/v1internal:fetchAvailableModels`, '{}', false);
+    expect(dailyOk.status).toBe(200);
+    expect(JSON.parse(dailyOk.body.toString('utf8')).models).toHaveProperty('daily-only-gemini');
+
+    // 2. Network drop on daily-cloudcode-pa reuses the cached daily native catalog.
+    failCatalog = true;
+    const dailyFallback = await post(`${proxy.url}/v1internal:fetchAvailableModels`, '{}', false);
+    expect(dailyFallback.status).toBe(200);
+    expect(JSON.parse(dailyFallback.body.toString('utf8')).models).toMatchObject({
+      'daily-only-gemini': { displayName: 'Daily Gemini', model: 'MODEL_PLACEHOLDER_M535' },
+      'custom-local-origin': { displayName: 'Local Origin' },
+    });
+
+    // 3. Switch route to cloudcode-pa (never warmed) and verify daily cache does not leak across origins.
+    expect((await post(`${proxy.url}/v1internal:loadCodeAssist`, '{}', false)).status).toBe(200);
+    const prodFallback = await post(`${proxy.url}/v1internal:fetchAvailableModels`, '{}', false);
+    expect(prodFallback.status).toBe(200);
+    const prodModels = JSON.parse(prodFallback.body.toString('utf8')).models as Record<string, unknown>;
+    expect(prodModels).not.toHaveProperty('daily-only-gemini');
+    expect(prodModels).toHaveProperty('custom-local-origin');
   });
 
   it('preserves the IDE tier route across metadata and model-catalog requests', async () => {

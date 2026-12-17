@@ -336,6 +336,62 @@ describe('Item 5 metadata forwarding decompression and validator strip', () => {
     }
   });
 
+  it('reuses a cached native upstream catalog instead of custom-only when a subsequent fetch fails', async () => {
+    let shouldFail = false;
+    const upstream = await serve((_req, res) => {
+      if (shouldFail) {
+        res.writeHead(503, { 'Content-Type': 'application/json' });
+        res.end('{"error":{"status":"UNAVAILABLE"}}');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          models: {
+            'gemini-4-neon-xhigh': { displayName: 'Gemini 4 Neon', model: 'MODEL_PLACEHOLDER_M535' },
+          },
+        }),
+      );
+    });
+    let cachedUpstream: unknown;
+    const { deps, logs } = makeDeps();
+    const proxy = await serve((req, res) => {
+      forwardCloudCodeCatalog(
+        req,
+        res,
+        Buffer.from('{}'),
+        upstream,
+        (up) => ({ ...(up as Record<string, unknown>), injected: true }),
+        deps,
+        (up) => {
+          cachedUpstream = up;
+        },
+        () => cachedUpstream,
+      );
+    });
+
+    const first = await fetch(`${proxy}/v1internal:fetchAvailableModels`, { method: 'POST', body: '{}' });
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({
+      models: {
+        'gemini-4-neon-xhigh': { displayName: 'Gemini 4 Neon', model: 'MODEL_PLACEHOLDER_M535' },
+      },
+      injected: true,
+    });
+
+    shouldFail = true;
+    const second = await fetch(`${proxy}/v1internal:fetchAvailableModels`, { method: 'POST', body: '{}' });
+    expect(second.status).toBe(200);
+    expect(await second.json()).toEqual({
+      models: {
+        'gemini-4-neon-xhigh': { displayName: 'Gemini 4 Neon', model: 'MODEL_PLACEHOLDER_M535' },
+      },
+      injected: true,
+    });
+    expect(logs.warn).toHaveBeenCalledWith(expect.stringContaining('Native model catalog unavailable'));
+    expect(logs.warn).toHaveBeenCalledWith(expect.stringContaining('reusing cached native catalog'));
+  });
+
   it('injects roles into compressed 200 listExperiments & fetchConfig responses and strips etag/content-md5/digests', async () => {
     const upstream = await serve((req, res) => {
       const isAiCode = req.url?.includes(':fetchConfig');

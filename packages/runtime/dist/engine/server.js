@@ -531,8 +531,11 @@ function catalogForwardDeps() {
 }
 const NATIVE_CATALOG_MAX_CALLERS = 128;
 const NATIVE_CATALOG_TTL_MS = 3600000;
+const CACHED_UPSTREAM_CATALOG_MAX_ENTRIES = 16;
+const CACHED_UPSTREAM_CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_ROLE_LOG_SIGNATURES = 128;
 const nativeCatalogByCaller = new Map();
+const cachedUpstreamCatalogByScope = new Map();
 const seedDriftByCaller = new Map();
 const FALLBACK_ORCHESTRATOR_ROLES_CONFIG = {
     schemaVersion: 1,
@@ -572,6 +575,7 @@ function syncOrchestratorRolesDiagnostics() {
 }
 function resetOrchestratorRolesState() {
     nativeCatalogByCaller.clear();
+    cachedUpstreamCatalogByScope.clear();
     seedDriftByCaller.clear();
     aicodeMendelActive = false;
     roleTelemetry = createInitialRoleTelemetry();
@@ -580,6 +584,71 @@ function resetOrchestratorRolesState() {
 function resolveCallerScopeKey(headers) {
     const digest = typeof cloud_code_routing_1.callerKey === 'function' ? (0, cloud_code_routing_1.callerKey)(headers) : undefined;
     return digest || 'default';
+}
+function resolveCatalogCacheScopeKey(headers, targetUrl) {
+    let origin = targetUrl;
+    try {
+        origin = new URL(targetUrl).origin;
+    }
+    catch {
+        // Keep raw targetUrl when not a full URL.
+    }
+    return `${resolveCallerScopeKey(headers)}|${origin}`;
+}
+function cloneJsonValue(value) {
+    return JSON.parse(JSON.stringify(value));
+}
+function pruneExpiredCacheEntries(cache, now = Date.now()) {
+    for (const [key, entry] of cache) {
+        if (entry.expiresAt <= now)
+            cache.delete(key);
+    }
+}
+function isNonEmptyUpstreamCatalog(upstream) {
+    if (typeof catalog_injector_1.hasUpstreamCatalogModels === 'function')
+        return (0, catalog_injector_1.hasUpstreamCatalogModels)(upstream);
+    if (!upstream || typeof upstream !== 'object' || Array.isArray(upstream))
+        return false;
+    const record = upstream;
+    for (const key of ['models', 'availableModels', 'available_models']) {
+        const collection = record[key];
+        if (Array.isArray(collection) && collection.length > 0)
+            return true;
+        if (collection && typeof collection === 'object' && !Array.isArray(collection)) {
+            if (Object.keys(collection).length > 0)
+                return true;
+        }
+    }
+    return false;
+}
+function recordCachedUpstreamCatalog(headers, targetUrl, upstream) {
+    if (!isNonEmptyUpstreamCatalog(upstream))
+        return;
+    const now = Date.now();
+    pruneExpiredCacheEntries(cachedUpstreamCatalogByScope, now);
+    const scopeKey = resolveCatalogCacheScopeKey(headers, targetUrl);
+    cachedUpstreamCatalogByScope.delete(scopeKey);
+    cachedUpstreamCatalogByScope.set(scopeKey, {
+        catalog: cloneJsonValue(upstream),
+        expiresAt: now + CACHED_UPSTREAM_CATALOG_TTL_MS,
+    });
+    while (cachedUpstreamCatalogByScope.size > CACHED_UPSTREAM_CATALOG_MAX_ENTRIES) {
+        const oldest = cachedUpstreamCatalogByScope.keys().next().value;
+        if (oldest === undefined)
+            break;
+        cachedUpstreamCatalogByScope.delete(oldest);
+    }
+}
+function getCachedUpstreamCatalog(headers, targetUrl) {
+    const now = Date.now();
+    pruneExpiredCacheEntries(cachedUpstreamCatalogByScope, now);
+    const scopeKey = resolveCatalogCacheScopeKey(headers, targetUrl);
+    const entry = cachedUpstreamCatalogByScope.get(scopeKey);
+    if (!entry)
+        return undefined;
+    cachedUpstreamCatalogByScope.delete(scopeKey);
+    cachedUpstreamCatalogByScope.set(scopeKey, entry);
+    return cloneJsonValue(entry.catalog);
 }
 function pruneExpiredNativeCatalogs(now = Date.now()) {
     for (const [key, entry] of nativeCatalogByCaller) {
@@ -781,7 +850,10 @@ function handleRoleForwardOutcome(outcome, headers) {
     syncOrchestratorRolesDiagnostics();
 }
 function forwardCloudCodeCatalog(req, res, body, targetUrl) {
-    (0, catalog_injector_1.forwardCloudCodeCatalog)(req, res, body, targetUrl, customCloudCodeCatalog, catalogForwardDeps(), (upstream) => recordObservedNativeCatalog(req.headers, upstream));
+    (0, catalog_injector_1.forwardCloudCodeCatalog)(req, res, body, targetUrl, customCloudCodeCatalog, catalogForwardDeps(), (upstream) => {
+        recordObservedNativeCatalog(req.headers, upstream);
+        recordCachedUpstreamCatalog(req.headers, targetUrl, upstream);
+    }, () => getCachedUpstreamCatalog(req.headers, targetUrl));
 }
 /** Inspect upstream `use-aicode-mendel` read-only so diagnostics can explain why Cloud Code experiments are bypassed. */
 function inspectUpstreamExperimentsFlags(upstream) {
