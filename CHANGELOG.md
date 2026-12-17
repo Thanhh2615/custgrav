@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.3.2] — 2026-12-17
+
+### Changed
+- fix(runtime): reuse cached native catalog on fetchAvailableModels failure
+
 ## [2.3.1] — 2026-12-16
 
 ### Added
