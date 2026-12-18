@@ -33,6 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.pathsReferToSameDirectory = pathsReferToSameDirectory;
 exports.scheduleCustgravUpBeforeInstall = scheduleCustgravUpBeforeInstall;
 const fs = __importStar(require("node:fs"));
 const os = __importStar(require("node:os"));
@@ -68,6 +69,16 @@ function findInstallMetadata() {
         }
     }
     return null;
+}
+function pathsReferToSameDirectory(left, right, platform = process.platform) {
+    if (!left.trim() || !right.trim())
+        return false;
+    const pathImpl = platform === 'win32' ? path.win32 : path.posix;
+    const normalizedLeft = pathImpl.resolve(left);
+    const normalizedRight = pathImpl.resolve(right);
+    return platform === 'win32'
+        ? normalizedLeft.toLowerCase() === normalizedRight.toLowerCase()
+        : normalizedLeft === normalizedRight;
 }
 function readArchiveFingerprint(resourcesPath) {
     try {
@@ -114,7 +125,7 @@ async function scheduleCustgravUpBeforeInstall(options) {
     const metaResources = typeof meta.resources === 'string' ? path.resolve(meta.resources) : '';
     if (!repoRoot || !resourcesPath)
         return false;
-    if (metaResources && metaResources !== resourcesPath)
+    if (metaResources && !pathsReferToSameDirectory(metaResources, resourcesPath))
         return false;
     if (!fs.existsSync(path.join(repoRoot, 'packages', 'cli', 'bin.mjs')))
         return false;

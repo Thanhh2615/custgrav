@@ -227,6 +227,16 @@ exports.matchesHostLabel = matchesHostLabel;
 exports.matchesHostLabelPrefix = matchesHostLabelPrefix;
 exports.hasHostMcpEvidence = hasHostMcpEvidence;
 exports.isHostByokBadgeActive = isHostByokBadgeActive;
+exports.isHostEffortWord = isHostEffortWord;
+exports.stripTrailingHostEffort = stripTrailingHostEffort;
+exports.isHostBadgeWord = isHostBadgeWord;
+exports.containsHostNewBadgeWord = containsHostNewBadgeWord;
+exports.isHostActionMenuLabel = isHostActionMenuLabel;
+exports.isHostFooterAgentLabel = isHostFooterAgentLabel;
+exports.isHostRoleMenuLabel = isHostRoleMenuLabel;
+exports.isHostNonModelMenuLabel = isHostNonModelMenuLabel;
+exports.hasHostFooterAgentPrefix = hasHostFooterAgentPrefix;
+exports.hasHostRoleSubmenuPrefix = hasHostRoleSubmenuPrefix;
 const HOST_LABEL_MAP = new Map([
     [
         'settings',
@@ -317,6 +327,7 @@ const HOST_LABEL_MAP = new Map([
         [
             'refresh quota',
             'refresh quota and credit data',
+            'refresh quota and credits data',
             'refresh plan and quota',
             'làm mới quota',
             'làm mới dữ liệu quota và credit',
@@ -406,6 +417,27 @@ const HOST_LABEL_MAP = new Map([
         ],
     ],
     [
+        'manageApiKey',
+        [
+            'manage api key',
+            'api-schlüssel verwalten',
+            'gestionar clave de api',
+            "gérer la clé d'api",
+            'kelola kunci api',
+            'gestisci chiave api',
+            'api キーの管理',
+            'api 키 관리',
+            'gerenciar chave de api',
+            'управление ключом api',
+            'จัดการคีย์ api',
+            'api anahtarını yönet',
+            'quản lý khoá api',
+            'quản lý khóa api',
+            '管理 api 密钥',
+            '管理 api 金鑰',
+        ],
+    ],
+    [
         'thinkingEffort',
         [
             'thinking effort',
@@ -446,7 +478,156 @@ const HOST_LABEL_MAP = new Map([
         ],
     ],
     ['model', ['model', 'mô hình', 'modell', 'modelo', 'modèle', 'modello', 'モデル', '모델', 'модель', 'โมเดล', '模型']],
+    [
+        'mainAgent',
+        [
+            'main agent',
+            'hauptagent',
+            'agente principal',
+            'agent principal',
+            'agen utama',
+            'agente principale',
+            'メイン エージェント',
+            '메인 에이전트',
+            'основной агент',
+            'agent หลัก',
+            'ana ajan',
+            'tác nhân chính',
+            '主智能体',
+            '主要代理',
+        ],
+    ],
+    [
+        'subagent',
+        [
+            'subagent',
+            'sub-ki-agent',
+            'subagente',
+            'sous-agent',
+            'sub-agen',
+            'サブエージェント',
+            '하위 에이전트',
+            'субагент',
+            'agent ย่อย',
+            'alt ajan',
+            'tác nhân phụ',
+            '子智能体',
+            '子代理',
+            '子代理程式',
+        ],
+    ],
+    [
+        'effortWord',
+        [
+            'minimal',
+            'low',
+            'medium',
+            'high',
+            'extra high',
+            'extra',
+            'xhigh',
+            'max',
+            'ultra',
+            'off',
+            'none',
+            'niedrig',
+            'mittel',
+            'hoch',
+            'maximal',
+            'bajo',
+            'medio',
+            'alto',
+            'máximo',
+            'faible',
+            'moyen',
+            'élevé',
+            'très élevé',
+            'rendah',
+            'sedang',
+            'tinggi',
+            'ekstra',
+            'maks',
+            'basso',
+            '低',
+            '中',
+            '高',
+            '超高',
+            '最大',
+            '낮음',
+            '보통',
+            '높음',
+            '매우 높음',
+            '최대',
+            'baixo',
+            'médio',
+            'низкий',
+            'средний',
+            'высокий',
+            'сверхвысокий',
+            'макс.',
+            'ต่ำ',
+            'ปานกลาง',
+            'สูง',
+            'สูงพิเศษ',
+            'สูงสุด',
+            'düşük',
+            'orta',
+            'yüksek',
+            'maks.',
+            'thấp',
+            'trung bình',
+            'cao',
+            'rất cao',
+            'tối đa',
+            '极高',
+            '最高',
+            '特高',
+        ],
+    ],
+    [
+        'badgeNew',
+        [
+            'new',
+            'neu',
+            'nuevo',
+            'nouveau',
+            'baru',
+            'novità',
+            '新着',
+            '신규',
+            'novo',
+            'новинка',
+            'ใหม่',
+            'yeni',
+            'mới',
+            '新',
+            '全新',
+        ],
+    ],
 ]);
+const EFFORT_WORD_SET = new Set(HOST_LABEL_MAP.get('effortWord') ?? []);
+const MAX_EFFORT_WORD_TOKENS = Math.max(1, ...Array.from(EFFORT_WORD_SET, (word) => word.split(' ').length));
+const EXTRA_BADGE_WORD_SET = new Set(['beta', 'preview', 'pro', 'free']);
+const NON_ALPHABETIC_BADGE_SET = new Set(['新着', '신규', 'ใหม่', '新', '全新']);
+const ROLE_MENU_BASE_ALIASES = ['orchestrator', 'executor'];
+const FOOTER_AGENT_ALIASES = [
+    ...(HOST_LABEL_MAP.get('mainAgent') ?? []),
+    ...(HOST_LABEL_MAP.get('subagent') ?? []),
+];
+const ROLE_MENU_ALIASES = [...ROLE_MENU_BASE_ALIASES, ...FOOTER_AGENT_ALIASES];
+const CASELESS_SCRIPT_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
+const CASELESS_SCRIPT_END_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]$/u;
+const PREFIX_BOUNDARY_CHARS = new Set([' ', ':', '：', ',', '、', '-', '–', '—', '(', '（']);
+function escapeRegExp(value) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+const NEW_BADGE_LATIN_RE = new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${(HOST_LABEL_MAP.get('badgeNew') ?? [])
+    .filter((word) => !NON_ALPHABETIC_BADGE_SET.has(word))
+    .map(escapeRegExp)
+    .join('|')})(?:$|[^\\p{L}\\p{N}])`, 'iu');
+const NEW_BADGE_ISOLATED_RE = new RegExp(`(?:^|[\\s([{\\u3008-\\u3011（【·•\\-–—,:：/])(?:${Array.from(NON_ALPHABETIC_BADGE_SET)
+    .map(escapeRegExp)
+    .join('|')})(?:$|[\\s)\\]}\\u3008-\\u3011）】·•\\-–—,:：/])`, 'u');
 const BYOK_INACTIVE_PATTERN = /(?:^|[^\p{L}\p{N}])(?:inactive|inaktiv|inactiv[aeo]|inactif|inattiv[ao]|inativ[ao]|nonaktif|nicht\s+aktiv|no\s+activ[ao]|non\s+acti[fv][ae]?|non\s+attiv[ao]|não\s+ativ[ao]|tidak\s+aktif|(?:etkin|aktif)\s+değil|devre\s+dışı|неактив\p{L}*|не\s+актив\p{L}*)(?:$|[^\p{L}\p{N}])|(?:không|chưa|ngừng)(?:\s+(?:còn|được|thể))?\s+(?:hoạt động|kích hoạt)|(?:無効|非アクティブ|비활성|미활성|활성화되지|ไม่(?:ได้)?ใช้งาน|ปิดใช้งาน|未启用|未啟用|已停用|停用|未使用|不可用|无可用|無可用|非使用中)/iu;
 const BYOK_ACTIVE_BADGE_PATTERN = /^(?:(?:byok|api\s*keys?|status)\s*[:：\-–—]\s*)?(?:active|aktiv|activ[aeo]|actif|aktif|attiv[ao]|ativ[ao]|etkin|активен|активна|активно|đang\s+hoạt\s+động|hoạt\s+động|(?:đang|đã)\s+kích\s+hoạt|有効|アクティブ|활성|ใช้งานอยู่|使用中|可用|已启用|已啟用)(?:\s*(?:[:：\-–—·•]|\([^)]*\)|（[^）]*）).*)?$/iu;
 function normalizeHostLabel(text) {
@@ -509,6 +690,99 @@ function isHostByokBadgeActive(text) {
     if (BYOK_INACTIVE_PATTERN.test(normalized))
         return false;
     return BYOK_ACTIVE_BADGE_PATTERN.test(normalized);
+}
+function isHostEffortWord(text) {
+    const normalized = normalizeHostLabel(text);
+    return Boolean(normalized && EFFORT_WORD_SET.has(normalized));
+}
+function stripTrailingHostEffort(text) {
+    if (typeof text !== 'string')
+        return '';
+    const cleaned = text
+        .normalize('NFC')
+        .replace(/\u00a0/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (!cleaned)
+        return '';
+    if (EFFORT_WORD_SET.has(normalizeHostLabel(cleaned)))
+        return cleaned;
+    const parts = cleaned.split(' ');
+    if (parts.length < 2)
+        return cleaned;
+    const maxWords = Math.min(MAX_EFFORT_WORD_TOKENS, parts.length - 1);
+    for (let count = maxWords; count >= 1; count--) {
+        const tail = parts.slice(parts.length - count).join(' ');
+        if (EFFORT_WORD_SET.has(normalizeHostLabel(tail))) {
+            return parts
+                .slice(0, parts.length - count)
+                .join(' ')
+                .trim();
+        }
+    }
+    return cleaned;
+}
+function isHostBadgeWord(text) {
+    const normalized = normalizeHostLabel(text);
+    if (!normalized)
+        return false;
+    return matchesHostLabel('badgeNew', normalized) || EXTRA_BADGE_WORD_SET.has(normalized);
+}
+function containsHostNewBadgeWord(text) {
+    const normalized = normalizeHostLabel(text);
+    if (!normalized)
+        return false;
+    return NEW_BADGE_LATIN_RE.test(normalized) || NEW_BADGE_ISOLATED_RE.test(normalized);
+}
+function isHostActionMenuLabel(text) {
+    return matchesHostLabel('viewUsage', text) || matchesHostLabel('manageApiKey', text);
+}
+function isHostFooterAgentLabel(text) {
+    return matchesHostLabel('mainAgent', text) || matchesHostLabel('subagent', text);
+}
+function isHostRoleMenuLabel(text) {
+    const normalized = normalizeHostLabel(text);
+    if (!normalized)
+        return false;
+    return ROLE_MENU_ALIASES.includes(normalized);
+}
+function isHostNonModelMenuLabel(text) {
+    return isHostRoleMenuLabel(text) || isHostActionMenuLabel(text);
+}
+function hasRoleAliasPrefix(text, aliases) {
+    if (typeof text !== 'string')
+        return false;
+    const cleaned = text
+        .normalize('NFC')
+        .replace(/\u00a0/g, ' ')
+        .replace(/[\u2018\u2019]/g, "'")
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (!cleaned)
+        return false;
+    const normalized = normalizeHostLabel(cleaned);
+    for (const alias of aliases) {
+        if (normalized === alias)
+            return true;
+        if (!normalized.startsWith(alias))
+            continue;
+        const nextChar = cleaned.charAt(alias.length);
+        if (!nextChar)
+            return true;
+        if (PREFIX_BOUNDARY_CHARS.has(nextChar))
+            return true;
+        if (/[\p{Lu}\p{Nd}]/u.test(nextChar) || CASELESS_SCRIPT_CHAR_RE.test(nextChar))
+            return true;
+        if (CASELESS_SCRIPT_END_RE.test(alias))
+            return true;
+    }
+    return false;
+}
+function hasHostFooterAgentPrefix(text) {
+    return hasRoleAliasPrefix(text, FOOTER_AGENT_ALIASES);
+}
+function hasHostRoleSubmenuPrefix(text) {
+    return hasRoleAliasPrefix(text, ROLE_MENU_ALIASES);
 }
   },
   './ui-messages': function (exports, module) {
@@ -2780,7 +3054,7 @@ function disposeUiLocale() {
   },
   './theme-and-dom': function (exports, module) {
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ROLE_SUBMENU_PREFIX_RE = exports.NATIVE_EFFORT_WORD_RE = exports.NATIVE_SETTINGS_PATH = exports.NATIVE_REFRESH_PATH = exports.NATIVE_SEARCH_PATH = exports.NATIVE_CHEVRON_RIGHT_PATH = exports.DEFAULT_UPDATE_CMD = exports.DEFAULT_UPSTREAM_REPO = void 0;
+exports.ROLE_SUBMENU_PREFIX_RE = exports.NATIVE_EFFORT_WORD_RE = exports.HOST_EXCLUDED_PICKER_CONTROL_SELECTOR = exports.NATIVE_SETTINGS_PATH = exports.NATIVE_REFRESH_PATH = exports.NATIVE_SEARCH_PATH = exports.NATIVE_CHEVRON_RIGHT_PATH = exports.DEFAULT_UPDATE_CMD = exports.DEFAULT_UPSTREAM_REPO = exports.isHostRoleMenuLabel = void 0;
 exports.formatProviderDisplayName = formatProviderDisplayName;
 exports.sanitizeUpdateCommand = sanitizeUpdateCommand;
 exports.readUiPrefs = readUiPrefs;
@@ -2832,7 +3106,6 @@ exports.readPickerGroupsCache = readPickerGroupsCache;
 exports.writePickerGroupsCache = writePickerGroupsCache;
 exports.readPickerGroupLastUsed = readPickerGroupLastUsed;
 exports.recordPickerGroupLastUsed = recordPickerGroupLastUsed;
-exports.isHostRoleMenuLabel = isHostRoleMenuLabel;
 exports.readKnownNativeModels = readKnownNativeModels;
 exports.recordKnownNativeModels = recordKnownNativeModels;
 exports.syncPickerCache = syncPickerCache;
@@ -2863,6 +3136,7 @@ exports.captureScrollPosition = captureScrollPosition;
 /** Native Antigravity theme sampling, SVG icon builders, picker cache, styles, and DOM/modal primitives. */
 const types_1 = __load("./types");
 const host_dom_labels_1 = __load("./host-dom-labels");
+Object.defineProperty(exports, "isHostRoleMenuLabel", { enumerable: true, get: function () { return host_dom_labels_1.isHostRoleMenuLabel; } });
 const i18n_1 = __load("./i18n");
 function formatProviderDisplayName(provider) {
     const raw = String(provider || 'custom').trim();
@@ -3571,21 +3845,35 @@ function isNativeMenuRowSelected(row) {
     const trailingIconSpans = Array.from(row.querySelectorAll(':scope > span')).filter((span) => !span.textContent?.trim() && Boolean(span.querySelector('svg')));
     return trailingIconSpans.length >= 2;
 }
+exports.HOST_EXCLUDED_PICKER_CONTROL_SELECTOR = '[data-testid="model-selector-view-usage"], [data-testid="model-selector-header-refresh"], ' +
+    '[data-testid="model-selector-refresh"], [data-testid="model-selector-add-custom-model"], ' +
+    '[data-testid="model-selector-edit-custom-model"], [data-testid="model-selector-manage-api-key"], ' +
+    '[data-testid="model-selector-plan-locked-group"], [data-testid="model-selector-plan-locked-item"], ' +
+    '[data-testid="model-selector-plan-footer"], [data-testid="model-selector-mode-back"], ' +
+    '[data-testid="model-selector-mode-row"], [data-testid="model-selector-mode-pill"], ' +
+    '[data-testid="model-selector-picker-effort-box"], [data-testid="model-selector-picker-effort-pill"]';
 function isOwnedByMenu(node, menu) {
     return node !== menu && node.closest('[role="menu"], [role="listbox"]') === menu;
 }
 function findNativeEffortRow(menu, requireUnselected = false) {
     const effortGroupRows = Array.from(menu.querySelectorAll('[data-testid="model-selector-effort-group"]'))
         .map((el) => el.closest('[role="menuitem"], [role="menuitemradio"]'))
-        .filter((row) => Boolean(row && isOwnedByMenu(row, menu) && !row.closest('.agy-reasoning-control, .agy-reasoning-panel')));
+        .filter((row) => Boolean(row &&
+        isOwnedByMenu(row, menu) &&
+        !row.closest(`.agy-reasoning-control, .agy-reasoning-panel, ${exports.HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}`)));
     const unselectedGroupRow = effortGroupRows.find((row) => !isNativeMenuRowSelected(row));
     if (unselectedGroupRow)
         return unselectedGroupRow;
-    const popupRows = Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')).filter((node) => isOwnedByMenu(node, menu) &&
-        !node.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel') &&
-        node.getAttribute('aria-haspopup') === 'menu' &&
-        !/^(?:Main\s+Agent|Orchestrator)$/i.test(rowOriginalText(node).trim()) &&
-        !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', rowOriginalText(node)));
+    const popupRows = Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')).filter((node) => {
+        if (!isOwnedByMenu(node, menu) ||
+            node.matches('[data-testid="model-selector-orchestrator"], [data-testid="agent-selector-submenu"]') ||
+            node.closest(`.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, ${exports.HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}`) ||
+            node.getAttribute('aria-haspopup') !== 'menu') {
+            return false;
+        }
+        const text = rowOriginalText(node);
+        return !(0, host_dom_labels_1.isHostNonModelMenuLabel)(text) && !(0, host_dom_labels_1.hasHostRoleSubmenuPrefix)(text);
+    });
     const unselectedPopupRow = popupRows.find((row) => !isNativeMenuRowSelected(row));
     if (unselectedPopupRow)
         return unselectedPopupRow;
@@ -3633,15 +3921,17 @@ function createCheckIcon(menu) {
     const nativeSelectedRow = Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')).find((node) => {
         if (!isOwnedByMenu(node, menu))
             return false;
-        if (node.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel'))
+        if (node.closest(`.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, ${exports.HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}`))
+            return false;
+        if (node.matches('[data-testid="agent-selector-submenu"]'))
             return false;
         if (node.querySelector('.agy-reasoning-control'))
             return false;
         const hasPopup = node.getAttribute('aria-haspopup');
         if (hasPopup && hasPopup !== 'false')
             return false;
-        const text = rowOriginalText(node).trim();
-        if (/^Main\s+Agent$/i.test(text) || (0, host_dom_labels_1.matchesHostLabel)('viewUsage', text))
+        const text = rowOriginalText(node);
+        if ((0, host_dom_labels_1.isHostFooterAgentLabel)(text) || (0, host_dom_labels_1.hasHostFooterAgentPrefix)(text) || (0, host_dom_labels_1.isHostActionMenuLabel)(text))
             return false;
         return Boolean(node.querySelector(':scope > .ml-auto.shrink-0 svg') || node.querySelector(':scope > svg:last-child'));
     });
@@ -3740,7 +4030,7 @@ function sampleNativeMutedEffortStyle(menu) {
     const nativeSubRow = findNativeEffortRow(menu);
     if (!nativeSubRow)
         return {};
-    const effortSpan = Array.from(nativeSubRow.querySelectorAll('span, div')).find((el) => !el.children.length && exports.NATIVE_EFFORT_WORD_RE.test(el.textContent?.trim() || ''));
+    const effortSpan = Array.from(nativeSubRow.querySelectorAll('span, div')).find((el) => !el.children.length && (0, host_dom_labels_1.isHostEffortWord)(el.textContent));
     if (!effortSpan)
         return {};
     const computed = window.getComputedStyle(effortSpan);
@@ -3806,11 +4096,16 @@ function rowOriginalText(node) {
 function sampleNativeMenuTokens(menu, headerEl) {
     const tokens = {};
     const menuStyle = window.getComputedStyle(menu);
-    const allRows = Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')).filter((node) => isOwnedByMenu(node, menu) &&
-        !node.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel') &&
-        !node.querySelector('.agy-reasoning-control') &&
-        !/^Main\s+Agent$/i.test(rowOriginalText(node).trim()) &&
-        !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', rowOriginalText(node)));
+    const allRows = Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')).filter((node) => {
+        if (!isOwnedByMenu(node, menu) ||
+            node.matches('[data-testid="agent-selector-submenu"]') ||
+            node.closest(`.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, ${exports.HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}`) ||
+            node.querySelector('.agy-reasoning-control')) {
+            return false;
+        }
+        const text = rowOriginalText(node);
+        return !(0, host_dom_labels_1.isHostFooterAgentLabel)(text) && !(0, host_dom_labels_1.hasHostFooterAgentPrefix)(text) && !(0, host_dom_labels_1.isHostActionMenuLabel)(text);
+    });
     const unselectedRow = findNativeEffortRow(menu, true) ||
         allRows.find((node) => !isNativeMenuRowSelected(node) && node.getAttribute('aria-haspopup') === 'menu') ||
         allRows.find((node) => !isNativeMenuRowSelected(node));
@@ -3863,14 +4158,14 @@ function sampleNativeMenuTokens(menu, headerEl) {
 }
 function createInfoIcon(menu) {
     const allSvgs = Array.from(menu.querySelectorAll('svg')).filter((svg) => isOwnedByMenu(svg, menu) &&
-        !svg.closest('.agy-custom-model-icon, .agy-group-row-icon, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, [data-testid="model-selector-header-refresh"], [data-testid="model-selector-view-usage"], [data-testid="model-selector-add-custom-model"], [data-testid="model-selector-edit-custom-model"], [data-testid="model-selector-icon"], [data-icon]'));
+        !svg.closest(`.agy-custom-model-icon, .agy-group-row-icon, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, ${exports.HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}, [data-testid="model-selector-icon"], [data-icon]`));
     const nativeEffortInfo = allSvgs.find((svg) => Boolean(svg.closest('[data-testid="model-selector-effort-info"]')));
     const nativeBadgeInfo = nativeEffortInfo ||
         allSvgs.find((svg) => {
             if (svg.closest('[data-tooltip-id]'))
                 return true;
             const parent = svg.parentElement;
-            return Boolean(parent && /\bNew\b|(?:^|[\s(])Mới(?=$|[\s)])/i.test(parent.textContent || ''));
+            return Boolean(parent && (0, host_dom_labels_1.containsHostNewBadgeWord)(parent.textContent));
         });
     const nativeCircleSvg = nativeBadgeInfo || allSvgs.find((svg) => Boolean(svg.querySelector('circle')));
     const cloned = nativeCircleSvg ? cloneNativeSvg(nativeCircleSvg) : null;
@@ -4072,11 +4367,6 @@ function recordPickerGroupLastUsed(groupId, canonicalMemberKey) {
         /* ignore localStorage quota/privacy errors */
     }
 }
-const HOST_ROLE_MENU_LABEL_RE = /^(?:Orchestrator|Executor|Main\s+Agent|Subagent)$/i;
-function isHostRoleMenuLabel(raw) {
-    const clean = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
-    return Boolean(clean && HOST_ROLE_MENU_LABEL_RE.test(clean));
-}
 function readKnownNativeModels() {
     const merged = [...types_1.DEFAULT_KNOWN_NATIVE_MODELS];
     const seen = new Set(merged.map((item) => item.toLowerCase()));
@@ -4089,7 +4379,7 @@ function readKnownNativeModels() {
                     if (typeof item !== 'string')
                         continue;
                     const clean = item.replace(/\s+/g, ' ').trim();
-                    if (!clean || clean.length > 120 || isHostRoleMenuLabel(clean) || (0, host_dom_labels_1.matchesHostLabel)('viewUsage', clean)) {
+                    if (!clean || clean.length > 120 || (0, host_dom_labels_1.isHostNonModelMenuLabel)(clean)) {
                         continue;
                     }
                     const key = clean.toLowerCase();
@@ -4112,7 +4402,7 @@ function recordKnownNativeModels(labels) {
     let changed = false;
     for (const raw of labels) {
         const clean = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
-        if (!clean || clean.length > 120 || isHostRoleMenuLabel(clean) || (0, host_dom_labels_1.matchesHostLabel)('viewUsage', clean)) {
+        if (!clean || clean.length > 120 || (0, host_dom_labels_1.isHostNonModelMenuLabel)(clean)) {
             continue;
         }
         const key = clean.toLowerCase();
@@ -7583,7 +7873,7 @@ async function openPickerGroupsModal(state, options) {
         const nativeNames = new Map();
         const addNativeName = (raw) => {
             const clean = raw.replace(/\s+/g, ' ').trim();
-            if (!clean || (0, theme_and_dom_1.isHostRoleMenuLabel)(clean) || (0, host_dom_labels_1.matchesHostLabel)('viewUsage', clean))
+            if (!clean || (0, host_dom_labels_1.isHostNonModelMenuLabel)(clean))
                 return;
             const lower = clean.toLowerCase();
             if (!nativeNames.has(lower))
@@ -8101,7 +8391,7 @@ async function openPickerGroupsModal(state, options) {
             if (loading || !loadSucceeded)
                 return;
             const clean = addNativeInput.value.replace(/\s+/g, ' ').trim();
-            if (!clean || (0, theme_and_dom_1.isHostRoleMenuLabel)(clean) || (0, host_dom_labels_1.matchesHostLabel)('viewUsage', clean))
+            if (!clean || (0, host_dom_labels_1.isHostNonModelMenuLabel)(clean))
                 return;
             const lower = clean.toLowerCase();
             const existingNative = memoizedCatalog.find((opt) => opt.kind === 'builtin' && opt.displayName.toLowerCase() === lower)?.displayName ||
@@ -10975,10 +11265,6 @@ exports.createPickerGroupsMenuController = createPickerGroupsMenuController;
 const i18n_1 = __load("./i18n");
 const host_dom_labels_1 = __load("./host-dom-labels");
 const theme_and_dom_1 = __load("./theme-and-dom");
-const NATIVE_TRAILING_EFFORT_RE = /\s+(?:Minimal|Low|Medium|High|Extra\s+High|Extra|XHigh|Max|Ultra|Off)$/i;
-const NATIVE_BADGE_WORD_RE = /^(?:New|Mới|Beta|Preview|Pro|Free)$/i;
-const FOOTER_AGENT_LABEL_RE = /^(?:Main\s+Agent|Subagent)$/i;
-const FOOTER_AGENT_PREFIX_RE = /^(?:[Mm]ain\s+[Aa]gent|[Ss]ubagent)(?:\b|[A-Z0-9])/;
 const GROUP_HOVER_OPEN_DELAY_MS = 100;
 const GROUP_HOVER_CLOSE_DELAY_MS = 160;
 function isNativeEffortGroupMember(member) {
@@ -10999,28 +11285,49 @@ function hasPositiveNativeEvidence(row) {
         return true;
     return false;
 }
+function firstRowTextLeaf(row) {
+    for (const el of Array.from(row.querySelectorAll('*'))) {
+        if (el.closest('.agy-custom-model-icon, .agy-trigger-effort, .agy-reasoning-control, .agy-reasoning-panel') ||
+            el.tagName.toLowerCase() === 'svg' ||
+            el.tagName.toLowerCase() === 'img' ||
+            el.hasAttribute('data-icon') ||
+            el.children.length > 0) {
+            continue;
+        }
+        const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (text)
+            return text;
+    }
+    return '';
+}
 function isFooterAgentRow(row) {
     if (row.matches('[data-testid="agent-selector-submenu"]'))
         return true;
     const attrLabel = row.getAttribute('data-model-label')?.trim() || '';
-    if (attrLabel && FOOTER_AGENT_LABEL_RE.test(attrLabel))
+    if (attrLabel && (0, host_dom_labels_1.isHostFooterAgentLabel)(attrLabel))
+        return true;
+    const firstLeaf = firstRowTextLeaf(row);
+    if (firstLeaf && (0, host_dom_labels_1.isHostFooterAgentLabel)(firstLeaf))
         return true;
     const fullText = (0, theme_and_dom_1.rowOriginalText)(row).replace(/\s+/g, ' ').trim();
-    if (FOOTER_AGENT_LABEL_RE.test(fullText))
+    if ((0, host_dom_labels_1.isHostFooterAgentLabel)(fullText))
         return true;
-    return row.getAttribute('aria-haspopup') === 'menu' && FOOTER_AGENT_PREFIX_RE.test(fullText);
+    return row.getAttribute('aria-haspopup') === 'menu' && (0, host_dom_labels_1.hasHostFooterAgentPrefix)(fullText);
 }
 function isRoleRow(row) {
     if (row.matches('[data-testid="model-selector-orchestrator"], [data-testid="agent-selector-submenu"]')) {
         return true;
     }
     const attrLabel = row.getAttribute('data-model-label')?.trim() || '';
-    if (attrLabel && (0, theme_and_dom_1.isHostRoleMenuLabel)(attrLabel))
+    if (attrLabel && (0, host_dom_labels_1.isHostRoleMenuLabel)(attrLabel))
+        return true;
+    const firstLeaf = firstRowTextLeaf(row);
+    if (firstLeaf && (0, host_dom_labels_1.isHostRoleMenuLabel)(firstLeaf))
         return true;
     const fullText = (0, theme_and_dom_1.rowOriginalText)(row).replace(/\s+/g, ' ').trim();
-    if ((0, theme_and_dom_1.isHostRoleMenuLabel)(fullText))
+    if ((0, host_dom_labels_1.isHostRoleMenuLabel)(fullText))
         return true;
-    if (row.getAttribute('aria-haspopup') === 'menu' && theme_and_dom_1.ROLE_SUBMENU_PREFIX_RE.test(fullText)) {
+    if (row.getAttribute('aria-haspopup') === 'menu' && (0, host_dom_labels_1.hasHostRoleSubmenuPrefix)(fullText)) {
         return true;
     }
     return false;
@@ -11035,7 +11342,7 @@ function extractNativeModelBaseLabel(row) {
             return clean;
     }
     const attrBase = row.getAttribute('data-model-base')?.trim() || row.getAttribute('data-model-label')?.trim() || '';
-    if (attrBase && !(0, theme_and_dom_1.isHostRoleMenuLabel)(attrBase) && !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', attrBase)) {
+    if (attrBase && !(0, host_dom_labels_1.isHostNonModelMenuLabel)(attrBase)) {
         return attrBase.replace(/\s+/g, ' ').trim();
     }
     const leaves = [];
@@ -11050,19 +11357,19 @@ function extractNativeModelBaseLabel(row) {
         const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
         if (!text)
             continue;
-        if (theme_and_dom_1.NATIVE_EFFORT_WORD_RE.test(text) || NATIVE_BADGE_WORD_RE.test(text))
+        if ((0, host_dom_labels_1.isHostEffortWord)(text) || (0, host_dom_labels_1.isHostBadgeWord)(text))
             continue;
         leaves.push(text);
     }
     if (leaves.length) {
         const first = leaves[0];
-        if (!(0, theme_and_dom_1.isHostRoleMenuLabel)(first) && !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', first)) {
+        if (!(0, host_dom_labels_1.isHostNonModelMenuLabel)(first)) {
             return first;
         }
         return '';
     }
-    const fallback = (0, theme_and_dom_1.rowOriginalText)(row).replace(/\s+/g, ' ').trim().replace(NATIVE_TRAILING_EFFORT_RE, '').trim();
-    if (!fallback || theme_and_dom_1.ROLE_SUBMENU_PREFIX_RE.test(fallback) || (0, host_dom_labels_1.matchesHostLabel)('viewUsage', fallback)) {
+    const fallback = (0, host_dom_labels_1.stripTrailingHostEffort)((0, theme_and_dom_1.rowOriginalText)(row));
+    if (!fallback || (0, host_dom_labels_1.hasHostRoleSubmenuPrefix)(fallback) || (0, host_dom_labels_1.isHostNonModelMenuLabel)(fallback)) {
         return '';
     }
     return fallback;
@@ -11075,7 +11382,7 @@ function extractNativeEffortText(row) {
             continue;
         }
         const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        if (text && theme_and_dom_1.NATIVE_EFFORT_WORD_RE.test(text)) {
+        if (text && (0, host_dom_labels_1.isHostEffortWord)(text)) {
             return text;
         }
     }
@@ -13800,7 +14107,7 @@ function createPickerObserver(state) {
         return null;
     }
     function isRowEligibleForReasoning(row, menu) {
-        if (row.closest('.agy-model-search-box, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel'))
+        if (row.closest(`.agy-model-search-box, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, ${theme_and_dom_1.HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}`))
             return false;
         if (!(0, theme_and_dom_1.isOwnedByMenu)(row, menu))
             return false;
@@ -13817,7 +14124,7 @@ function createPickerObserver(state) {
             row.querySelector('[data-testid="model-selector-effort-group"]')) {
             return false;
         }
-        return !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', (0, theme_and_dom_1.rowOriginalText)(row));
+        return !(0, host_dom_labels_1.isHostActionMenuLabel)((0, theme_and_dom_1.rowOriginalText)(row));
     }
     function buildUniqueCustomIdMap(enabledModels) {
         const idCandidates = new Map();
@@ -13918,10 +14225,7 @@ function createPickerObserver(state) {
             if (readOnly)
                 return;
             const clean = label?.replace(/\s+/g, ' ').trim();
-            if (clean &&
-                !(0, theme_and_dom_1.isHostRoleMenuLabel)(clean) &&
-                !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', clean) &&
-                !state.knownNativeLabels.has(clean)) {
+            if (clean && !(0, host_dom_labels_1.isHostNonModelMenuLabel)(clean) && !state.knownNativeLabels.has(clean)) {
                 state.knownNativeLabels.add(clean);
                 learnedNativeLabel = true;
             }
@@ -13930,10 +14234,7 @@ function createPickerObserver(state) {
             if (readOnly)
                 return;
             const clean = label?.replace(/\s+/g, ' ').trim();
-            if (clean &&
-                !(0, theme_and_dom_1.isHostRoleMenuLabel)(clean) &&
-                !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', clean) &&
-                !state.knownNativeEffortGroupLabels.has(clean)) {
+            if (clean && !(0, host_dom_labels_1.isHostNonModelMenuLabel)(clean) && !state.knownNativeEffortGroupLabels.has(clean)) {
                 state.knownNativeEffortGroupLabels.add(clean);
                 learnedNativeLabel = true;
             }
@@ -13962,7 +14263,7 @@ function createPickerObserver(state) {
             const hasPopup = row.getAttribute('aria-haspopup');
             if (hasPopup && hasPopup !== 'false') {
                 const label = rowLeafLabel(row);
-                if (label && !(0, theme_and_dom_1.isHostRoleMenuLabel)(label) && !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', label)) {
+                if (label && !(0, host_dom_labels_1.isHostNonModelMenuLabel)(label)) {
                     recordNativeEffortGroupLabel(label);
                 }
             }
@@ -14180,11 +14481,8 @@ function createPickerObserver(state) {
     function menuItemRows(menu) {
         return Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"], button')).filter((node) => (0, theme_and_dom_1.isOwnedByMenu)(node, menu) &&
             !node.parentElement?.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]') &&
-            !node.closest('.agy-model-search-box, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, ' +
-                '.agy-picker-group-row, .agy-picker-group-panel, ' +
-                '[data-testid="model-selector-view-usage"], [data-testid="model-selector-header-refresh"], ' +
-                '[data-testid="model-selector-add-custom-model"], [data-testid="model-selector-edit-custom-model"]') &&
-            !(0, host_dom_labels_1.matchesHostLabel)('viewUsage', (0, theme_and_dom_1.rowOriginalText)(node)));
+            !node.closest(`.agy-model-search-box, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, ${theme_and_dom_1.HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}`) &&
+            !(0, host_dom_labels_1.isHostActionMenuLabel)((0, theme_and_dom_1.rowOriginalText)(node)));
     }
     function isRoleSelectorTrigger(node) {
         if (node.closest('#agy-modal-overlay, #agy-custom-models-section, [role="menu"], [role="listbox"]'))
@@ -14299,11 +14597,11 @@ function createPickerObserver(state) {
             labels.some((label) => (0, host_dom_labels_1.matchesHostLabel)('viewUsage', label)));
     }
     function isRowNativeEffortTrigger(row) {
-        if (row.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel'))
+        if (row.closest(`.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, ${theme_and_dom_1.HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}`))
             return false;
         if (!row.matches('[role="menuitem"], [role="menuitemradio"], [role="option"]'))
             return false;
-        if (row.matches('[data-testid="model-selector-orchestrator"]'))
+        if (row.matches('[data-testid="model-selector-orchestrator"], [data-testid="agent-selector-submenu"]'))
             return false;
         const effortGroup = row.querySelector('[data-testid="model-selector-effort-group"]');
         if (effortGroup && !effortGroup.closest('.agy-reasoning-control, .agy-reasoning-panel'))
@@ -14311,17 +14609,16 @@ function createPickerObserver(state) {
         if (row.getAttribute('aria-haspopup') !== 'menu')
             return false;
         const firstLeaf = findFirstMenuLeafText(row);
-        if ((0, host_dom_labels_1.matchesHostLabel)('viewUsage', firstLeaf) || (0, theme_and_dom_1.isHostRoleMenuLabel)(firstLeaf))
+        if ((0, host_dom_labels_1.isHostNonModelMenuLabel)(firstLeaf))
             return false;
         const text = (0, theme_and_dom_1.rowOriginalText)(row).trim();
-        if ((0, host_dom_labels_1.matchesHostLabel)('viewUsage', text) || (0, theme_and_dom_1.isHostRoleMenuLabel)(text))
+        if ((0, host_dom_labels_1.isHostNonModelMenuLabel)(text) || (0, host_dom_labels_1.hasHostRoleSubmenuPrefix)(text))
             return false;
-        return Array.from(row.querySelectorAll('span, div')).some((el) => !el.children.length &&
-            !el.classList.contains('agy-trigger-effort') &&
-            theme_and_dom_1.NATIVE_EFFORT_WORD_RE.test((el.textContent || '').trim()));
+        return Array.from(row.querySelectorAll('span, div')).some((el) => !el.children.length && !el.classList.contains('agy-trigger-effort') && (0, host_dom_labels_1.isHostEffortWord)(el.textContent));
     }
     function hasNativeModelEffortRow(menu) {
-        const hasEffortGroup = Array.from(menu.querySelectorAll('[data-testid="model-selector-effort-group"]')).some((el) => (0, theme_and_dom_1.isOwnedByMenu)(el, menu) && !el.closest('.agy-reasoning-control, .agy-reasoning-panel'));
+        const hasEffortGroup = Array.from(menu.querySelectorAll('[data-testid="model-selector-effort-group"]')).some((el) => (0, theme_and_dom_1.isOwnedByMenu)(el, menu) &&
+            !el.closest(`.agy-reasoning-control, .agy-reasoning-panel, ${theme_and_dom_1.HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}`));
         if (hasEffortGroup)
             return true;
         for (const row of Array.from(menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"]'))) {
@@ -14336,13 +14633,15 @@ function createPickerObserver(state) {
             return false;
         const trigger = findMenuTrigger(candidate);
         if (trigger) {
-            if (trigger.matches('[data-testid="agent-selector-submenu"]'))
+            if (trigger.matches('[data-testid="agent-selector-submenu"]') ||
+                (0, host_dom_labels_1.isHostFooterAgentLabel)(findFirstMenuLeafText(trigger)) ||
+                (0, host_dom_labels_1.hasHostFooterAgentPrefix)((0, theme_and_dom_1.rowOriginalText)(trigger))) {
                 return false;
+            }
             if (trigger.matches('[data-testid="model-selector-orchestrator"]'))
                 return true;
             if (trigger.matches('[role="menuitem"], [role="menuitemradio"]') &&
-                ((0, theme_and_dom_1.isHostRoleMenuLabel)(findFirstMenuLeafText(trigger)) ||
-                    theme_and_dom_1.ROLE_SUBMENU_PREFIX_RE.test((0, theme_and_dom_1.rowOriginalText)(trigger).trim()))) {
+                ((0, theme_and_dom_1.isHostRoleMenuLabel)(findFirstMenuLeafText(trigger)) || (0, host_dom_labels_1.hasHostRoleSubmenuPrefix)((0, theme_and_dom_1.rowOriginalText)(trigger)))) {
                 return true;
             }
             if (trigger.matches('[data-testid*="model-selector"]') || isRoleSelectorTrigger(trigger))
@@ -16038,7 +16337,7 @@ function createPickerObserver(state) {
             if (!found)
                 continue;
             const trailing = leafNodes.slice(i + 1);
-            const hasTrailingEffort = trailing.some((el) => theme_and_dom_1.NATIVE_EFFORT_WORD_RE.test(triggerOriginalText(el).trim()));
+            const hasTrailingEffort = trailing.some((el) => (0, host_dom_labels_1.isHostEffortWord)(triggerOriginalText(el)));
             if (hasTrailingEffort)
                 return false;
             targetHost = candidate;
@@ -16110,7 +16409,7 @@ function createPickerObserver(state) {
             const existingEffort = trigger.querySelector('.agy-trigger-effort');
             const existingIcon = trigger.querySelector('.agy-trigger-icon');
             const hasNativeEffort = Array.from(trigger.querySelectorAll('.opacity-70')).some((el) => !el.classList.contains('agy-trigger-effort') &&
-                (labelHost.contains(el) || theme_and_dom_1.NATIVE_EFFORT_WORD_RE.test(triggerOriginalText(el).trim())));
+                (labelHost.contains(el) || (0, host_dom_labels_1.isHostEffortWord)(triggerOriginalText(el))));
             if (hasNativeEffort) {
                 existingEffort?.remove();
                 existingIcon?.remove();

@@ -2825,5 +2825,101 @@ describe('Picker Model Groups — Management Modal & Add/Edit Model Integration 
     expect(saved.groups[0].members).toEqual(['custom:models/codex-5-4', 'custom:models/deepseek-v3']);
     expect(f.document.getElementById('agy-main-status')?.textContent?.trim()).toBe('Saved 1 model group(s).');
   });
+
+  it('handles Antigravity 2.41.3 localized effort/badge/agent rows and excludes plan-locked/manage-api-key/plan-footer controls from picker groups', async () => {
+    const html = `
+      <button id="composer-trigger" type="button" data-testid="model-selector-trigger" aria-expanded="true" aria-controls="vi-2413-menu">
+        <span>Gemini 4 Neon</span>
+      </button>
+      <div id="vi-2413-menu" role="menu" data-open="" data-state="open">
+        <div class="flex items-center justify-between"><span>Mô hình</span><button data-testid="model-selector-header-refresh" type="button">R</button></div>
+        <div id="vi-rows-wrap" class="flex flex-col gap-px">
+          <div id="vi-native-neon" role="menuitem" aria-haspopup="menu" class="flex items-center gap-1.5">
+            <img data-icon="" data-testid="model-selector-icon" width="14" height="14" />
+            <span>Gemini 4 Neon</span>
+            <span class="opacity-70">Rất cao</span>
+            <span class="badge">Mới</span>
+          </div>
+          <div id="vi-native-fallback" role="menuitem" class="flex items-center gap-1.5">Gemini 4 Carbon Trung bình</div>
+          <div id="vi-custom-codex" role="menuitem" data-model="models/codex-5-4" class="flex items-center gap-1.5">
+            <span>Codex 5.4</span>
+          </div>
+          <div id="vi-manage-api-key" role="menuitem" data-testid="model-selector-manage-api-key">Quản lý khoá API</div>
+          <div data-testid="model-selector-plan-locked-group">
+            <div id="vi-plan-locked" role="menuitem" data-testid="model-selector-plan-locked-item" data-model-label="Locked Ultra 9">
+              <span>Locked Ultra 9</span>
+            </div>
+          </div>
+          <div id="vi-plan-footer" role="menuitem" data-testid="model-selector-plan-footer">Upgrade Ultra</div>
+          <div id="vi-main-agent" role="menuitem" aria-haspopup="menu" class="flex items-center gap-1.5"><span>Tác nhân chính</span><span class="opacity-70">gpt-5</span></div>
+          <div id="vi-subagent" role="menuitem" aria-haspopup="menu" class="flex items-center gap-1.5">
+            <span>Tác nhân phụ</span>
+            <span class="opacity-70">Mặc định</span>
+          </div>
+        </div>
+        <div role="menuitem" aria-haspopup="menu" data-testid="model-selector-view-usage">Xem mức sử dụng</div>
+      </div>
+    `;
+
+    const f = await createPickerFixture({
+      html,
+      language: 'vi',
+      groupsConfig: {
+        schemaVersion: 1,
+        groups: [
+          {
+            id: 'grp-vi-native',
+            name: 'Nhóm Gốc',
+            icon: 'star',
+            members: ['native:Gemini 4 Neon', 'native:Gemini 4 Carbon', 'custom:models/codex-5-4'],
+          },
+        ],
+      },
+    });
+
+    const menu = f.document.getElementById('vi-2413-menu')!;
+    const groupRow = await vi.waitFor(() => {
+      const el = menu.querySelector<HTMLElement>('.agy-picker-group-row[data-agy-picker-group-id="grp-vi-native"]');
+      if (!el) throw new Error('Vietnamese group row not mounted');
+      return el;
+    });
+
+    // Built-in rows with Vietnamese effort ("Rất cao", "Trung bình") and badge ("Mới") are matched and grouped
+    expect(f.document.getElementById('vi-native-neon')!.style.display).toBe('none');
+    expect(f.document.getElementById('vi-native-fallback')!.style.display).toBe('none');
+    expect(f.document.getElementById('vi-custom-codex')!.style.display).toBe('none');
+
+    // Non-model 2.41.3 rows remain visible and untouched, and localized Main Agent stays below group row
+    expect(f.document.getElementById('vi-manage-api-key')!.style.display).not.toBe('none');
+    expect(f.document.getElementById('vi-plan-locked')!.style.display).not.toBe('none');
+    expect(f.document.getElementById('vi-plan-footer')!.style.display).not.toBe('none');
+
+    const rowsWrap = f.document.getElementById('vi-rows-wrap')!;
+    const children = Array.from(rowsWrap.children);
+    expect(children.indexOf(groupRow)).toBeLessThan(children.indexOf(f.document.getElementById('vi-main-agent')!));
+
+    // Open flyout and verify Vietnamese effort label "Rất cao" was extracted cleanly for Gemini 4 Neon
+    groupRow.click();
+    const flyout = await vi.waitFor(() => {
+      const panel = f.document.querySelector<HTMLElement>(
+        '.agy-picker-group-panel[data-agy-picker-group-id="grp-vi-native"]',
+      );
+      if (!panel) throw new Error('Vietnamese flyout did not open');
+      return panel;
+    });
+    const neonMember = flyout.querySelector<HTMLElement>(
+      '.agy-picker-group-member[data-agy-member-key="native:Gemini 4 Neon"]',
+    );
+    expect(neonMember).toBeTruthy();
+    expect(neonMember?.querySelector('.agy-group-member-effort')?.textContent).toBe('Rất cao');
+
+    // Non-model controls & localized role rows must NEVER leak into knownNativeModels storage
+    const storedKnown = JSON.parse(f.window.localStorage.getItem('agy-known-native-models-v1') || '[]') as string[];
+    expect(storedKnown).not.toContain('Quản lý khoá API');
+    expect(storedKnown).not.toContain('Locked Ultra 9');
+    expect(storedKnown).not.toContain('Upgrade Ultra');
+    expect(storedKnown).not.toContain('Tác nhân chính');
+    expect(storedKnown).not.toContain('Tác nhân phụ');
+  });
 });
 

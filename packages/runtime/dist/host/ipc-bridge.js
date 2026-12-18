@@ -263,7 +263,7 @@ function buildDesktopUpdateHelperSource(params) {
         `const requestedPatchLanguageServer = ${JSON.stringify(params.patchLanguageServer === true)};`,
         `const waitForInstaller = ${JSON.stringify(params.waitForInstaller === true)};`,
         `const archiveFingerprint = ${JSON.stringify(params.archiveFingerprint ?? null)};`,
-        `const installerProcessNames = ${JSON.stringify(params.installerProcessNames ?? ['installer.exe', 'Antigravity-x64.exe', 'Au_.exe', 'Un_A.exe'])};`,
+        `const installerProcessNames = ${JSON.stringify(params.installerProcessNames ?? ['installer.exe', 'Antigravity-x64.exe', 'Antigravity-arm64.exe', 'Au_.exe', 'Un_A.exe'])};`,
         `const installerWaitTimeoutMs = ${JSON.stringify(params.installerWaitTimeoutMs ?? 300000)};`,
         `const relaunchOnFailure = ${JSON.stringify(params.relaunchOnFailure === true)};`,
         `const relaunchOnTimeout = ${JSON.stringify(params.relaunchOnTimeout === true)};`,

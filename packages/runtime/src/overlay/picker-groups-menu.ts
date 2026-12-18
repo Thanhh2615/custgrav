@@ -4,10 +4,17 @@
  */
 import { type CustomModelEntry, type PickerGroupsConfig, type PickerModelGroup, type PreloadState } from './types';
 import { bindUiAttribute, formatUiMessage, message, protectUiRoot } from './i18n';
-import { matchesHostLabel } from './host-dom-labels';
 import {
-  NATIVE_EFFORT_WORD_RE,
-  ROLE_SUBMENU_PREFIX_RE,
+  hasHostFooterAgentPrefix,
+  hasHostRoleSubmenuPrefix,
+  isHostBadgeWord,
+  isHostEffortWord,
+  isHostFooterAgentLabel,
+  isHostNonModelMenuLabel,
+  isHostRoleMenuLabel,
+  stripTrailingHostEffort,
+} from './host-dom-labels';
+import {
   canonicalPickerMemberKey,
   createCheckIcon,
   createChevronIcon,
@@ -16,7 +23,6 @@ import {
   element,
   ensureBodyPanelZIndex,
   hasNativeAntigravityTheme,
-  isHostRoleMenuLabel,
   normalizePickerGroupColor,
   normalizePickerGroupIcon,
   positionAnchoredFlyoutPanel,
@@ -30,10 +36,6 @@ import {
   supportsReasoningEffort,
 } from './theme-and-dom';
 
-const NATIVE_TRAILING_EFFORT_RE = /\s+(?:Minimal|Low|Medium|High|Extra\s+High|Extra|XHigh|Max|Ultra|Off)$/i;
-const NATIVE_BADGE_WORD_RE = /^(?:New|Mới|Beta|Preview|Pro|Free)$/i;
-const FOOTER_AGENT_LABEL_RE = /^(?:Main\s+Agent|Subagent)$/i;
-const FOOTER_AGENT_PREFIX_RE = /^(?:[Mm]ain\s+[Aa]gent|[Ss]ubagent)(?:\b|[A-Z0-9])/;
 const GROUP_HOVER_OPEN_DELAY_MS = 100;
 const GROUP_HOVER_CLOSE_DELAY_MS = 160;
 
@@ -129,13 +131,32 @@ function hasPositiveNativeEvidence(row: HTMLElement): boolean {
   return false;
 }
 
+function firstRowTextLeaf(row: HTMLElement): string {
+  for (const el of Array.from(row.querySelectorAll<HTMLElement>('*'))) {
+    if (
+      el.closest('.agy-custom-model-icon, .agy-trigger-effort, .agy-reasoning-control, .agy-reasoning-panel') ||
+      el.tagName.toLowerCase() === 'svg' ||
+      el.tagName.toLowerCase() === 'img' ||
+      el.hasAttribute('data-icon') ||
+      el.children.length > 0
+    ) {
+      continue;
+    }
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text) return text;
+  }
+  return '';
+}
+
 function isFooterAgentRow(row: HTMLElement): boolean {
   if (row.matches('[data-testid="agent-selector-submenu"]')) return true;
   const attrLabel = row.getAttribute('data-model-label')?.trim() || '';
-  if (attrLabel && FOOTER_AGENT_LABEL_RE.test(attrLabel)) return true;
+  if (attrLabel && isHostFooterAgentLabel(attrLabel)) return true;
+  const firstLeaf = firstRowTextLeaf(row);
+  if (firstLeaf && isHostFooterAgentLabel(firstLeaf)) return true;
   const fullText = rowOriginalText(row).replace(/\s+/g, ' ').trim();
-  if (FOOTER_AGENT_LABEL_RE.test(fullText)) return true;
-  return row.getAttribute('aria-haspopup') === 'menu' && FOOTER_AGENT_PREFIX_RE.test(fullText);
+  if (isHostFooterAgentLabel(fullText)) return true;
+  return row.getAttribute('aria-haspopup') === 'menu' && hasHostFooterAgentPrefix(fullText);
 }
 
 function isRoleRow(row: HTMLElement): boolean {
@@ -144,9 +165,11 @@ function isRoleRow(row: HTMLElement): boolean {
   }
   const attrLabel = row.getAttribute('data-model-label')?.trim() || '';
   if (attrLabel && isHostRoleMenuLabel(attrLabel)) return true;
+  const firstLeaf = firstRowTextLeaf(row);
+  if (firstLeaf && isHostRoleMenuLabel(firstLeaf)) return true;
   const fullText = rowOriginalText(row).replace(/\s+/g, ' ').trim();
   if (isHostRoleMenuLabel(fullText)) return true;
-  if (row.getAttribute('aria-haspopup') === 'menu' && ROLE_SUBMENU_PREFIX_RE.test(fullText)) {
+  if (row.getAttribute('aria-haspopup') === 'menu' && hasHostRoleSubmenuPrefix(fullText)) {
     return true;
   }
   return false;
@@ -160,7 +183,7 @@ export function extractNativeModelBaseLabel(row: HTMLElement): string {
     if (clean) return clean;
   }
   const attrBase = row.getAttribute('data-model-base')?.trim() || row.getAttribute('data-model-label')?.trim() || '';
-  if (attrBase && !isHostRoleMenuLabel(attrBase) && !matchesHostLabel('viewUsage', attrBase)) {
+  if (attrBase && !isHostNonModelMenuLabel(attrBase)) {
     return attrBase.replace(/\s+/g, ' ').trim();
   }
   const leaves: string[] = [];
@@ -176,18 +199,18 @@ export function extractNativeModelBaseLabel(row: HTMLElement): string {
     }
     const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
     if (!text) continue;
-    if (NATIVE_EFFORT_WORD_RE.test(text) || NATIVE_BADGE_WORD_RE.test(text)) continue;
+    if (isHostEffortWord(text) || isHostBadgeWord(text)) continue;
     leaves.push(text);
   }
   if (leaves.length) {
     const first = leaves[0];
-    if (!isHostRoleMenuLabel(first) && !matchesHostLabel('viewUsage', first)) {
+    if (!isHostNonModelMenuLabel(first)) {
       return first;
     }
     return '';
   }
-  const fallback = rowOriginalText(row).replace(/\s+/g, ' ').trim().replace(NATIVE_TRAILING_EFFORT_RE, '').trim();
-  if (!fallback || ROLE_SUBMENU_PREFIX_RE.test(fallback) || matchesHostLabel('viewUsage', fallback)) {
+  const fallback = stripTrailingHostEffort(rowOriginalText(row));
+  if (!fallback || hasHostRoleSubmenuPrefix(fallback) || isHostNonModelMenuLabel(fallback)) {
     return '';
   }
   return fallback;
@@ -203,7 +226,7 @@ function extractNativeEffortText(row: HTMLElement): string {
       continue;
     }
     const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
-    if (text && NATIVE_EFFORT_WORD_RE.test(text)) {
+    if (text && isHostEffortWord(text)) {
       return text;
     }
   }

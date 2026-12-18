@@ -17,8 +17,7 @@ import {
 import {
   DEFAULT_UPDATE_CMD,
   DEFAULT_UPSTREAM_REPO,
-  NATIVE_EFFORT_WORD_RE,
-  ROLE_SUBMENU_PREFIX_RE,
+  HOST_EXCLUDED_PICKER_CONTROL_SELECTOR,
   attachTooltip,
   button,
   createCheckIcon,
@@ -61,7 +60,18 @@ import {
   writeUiPrefs,
 } from './theme-and-dom';
 import { createPickerGroupsMenuController, type PickerGroupsMenuController } from './picker-groups-menu';
-import { hasHostMcpEvidence, isHostByokBadgeActive, matchesHostLabel, matchesHostLabelPrefix } from './host-dom-labels';
+import {
+  hasHostFooterAgentPrefix,
+  hasHostMcpEvidence,
+  hasHostRoleSubmenuPrefix,
+  isHostActionMenuLabel,
+  isHostByokBadgeActive,
+  isHostEffortWord,
+  isHostFooterAgentLabel,
+  isHostNonModelMenuLabel,
+  matchesHostLabel,
+  matchesHostLabelPrefix,
+} from './host-dom-labels';
 import {
   UiError,
   UiLanguagePref,
@@ -1945,7 +1955,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
   function isRowEligibleForReasoning(row: HTMLElement, menu: HTMLElement): boolean {
     if (
       row.closest(
-        '.agy-model-search-box, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel',
+        `.agy-model-search-box, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, ${HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}`,
       )
     )
       return false;
@@ -1967,7 +1977,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     ) {
       return false;
     }
-    return !matchesHostLabel('viewUsage', rowOriginalText(row));
+    return !isHostActionMenuLabel(rowOriginalText(row));
   }
   function buildUniqueCustomIdMap(enabledModels: CustomModelEntry[]): Map<string, CustomModelEntry> {
     const idCandidates = new Map<string, CustomModelEntry[]>();
@@ -2060,12 +2070,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     const recordNativeLabel = (label: string | null | undefined) => {
       if (readOnly) return;
       const clean = label?.replace(/\s+/g, ' ').trim();
-      if (
-        clean &&
-        !isHostRoleMenuLabel(clean) &&
-        !matchesHostLabel('viewUsage', clean) &&
-        !state.knownNativeLabels.has(clean)
-      ) {
+      if (clean && !isHostNonModelMenuLabel(clean) && !state.knownNativeLabels.has(clean)) {
         state.knownNativeLabels.add(clean);
         learnedNativeLabel = true;
       }
@@ -2073,12 +2078,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     const recordNativeEffortGroupLabel = (label: string | null | undefined) => {
       if (readOnly) return;
       const clean = label?.replace(/\s+/g, ' ').trim();
-      if (
-        clean &&
-        !isHostRoleMenuLabel(clean) &&
-        !matchesHostLabel('viewUsage', clean) &&
-        !state.knownNativeEffortGroupLabels.has(clean)
-      ) {
+      if (clean && !isHostNonModelMenuLabel(clean) && !state.knownNativeEffortGroupLabels.has(clean)) {
         state.knownNativeEffortGroupLabels.add(clean);
         learnedNativeLabel = true;
       }
@@ -2109,7 +2109,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       const hasPopup = row.getAttribute('aria-haspopup');
       if (hasPopup && hasPopup !== 'false') {
         const label = rowLeafLabel(row);
-        if (label && !isHostRoleMenuLabel(label) && !matchesHostLabel('viewUsage', label)) {
+        if (label && !isHostNonModelMenuLabel(label)) {
           recordNativeEffortGroupLabel(label);
         }
       }
@@ -2321,12 +2321,9 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
         isOwnedByMenu(node, menu) &&
         !node.parentElement?.closest('[role="menuitem"], [role="menuitemradio"], [role="option"]') &&
         !node.closest(
-          '.agy-model-search-box, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, ' +
-            '.agy-picker-group-row, .agy-picker-group-panel, ' +
-            '[data-testid="model-selector-view-usage"], [data-testid="model-selector-header-refresh"], ' +
-            '[data-testid="model-selector-add-custom-model"], [data-testid="model-selector-edit-custom-model"]',
+          `.agy-model-search-box, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, ${HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}`,
         ) &&
-        !matchesHostLabel('viewUsage', rowOriginalText(node)),
+        !isHostActionMenuLabel(rowOriginalText(node)),
     );
   }
   function isRoleSelectorTrigger(node: HTMLElement): boolean {
@@ -2473,28 +2470,34 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     );
   }
   function isRowNativeEffortTrigger(row: HTMLElement): boolean {
-    if (row.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel'))
+    if (
+      row.closest(
+        `.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, ${HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}`,
+      )
+    )
       return false;
     if (!row.matches('[role="menuitem"], [role="menuitemradio"], [role="option"]')) return false;
-    if (row.matches('[data-testid="model-selector-orchestrator"]')) return false;
+    if (row.matches('[data-testid="model-selector-orchestrator"], [data-testid="agent-selector-submenu"]'))
+      return false;
     const effortGroup = row.querySelector<HTMLElement>('[data-testid="model-selector-effort-group"]');
     if (effortGroup && !effortGroup.closest('.agy-reasoning-control, .agy-reasoning-panel')) return true;
     if (row.getAttribute('aria-haspopup') !== 'menu') return false;
     const firstLeaf = findFirstMenuLeafText(row);
-    if (matchesHostLabel('viewUsage', firstLeaf) || isHostRoleMenuLabel(firstLeaf)) return false;
+    if (isHostNonModelMenuLabel(firstLeaf)) return false;
     const text = rowOriginalText(row).trim();
-    if (matchesHostLabel('viewUsage', text) || isHostRoleMenuLabel(text)) return false;
+    if (isHostNonModelMenuLabel(text) || hasHostRoleSubmenuPrefix(text)) return false;
     return Array.from(row.querySelectorAll<HTMLElement>('span, div')).some(
-      (el) =>
-        !el.children.length &&
-        !el.classList.contains('agy-trigger-effort') &&
-        NATIVE_EFFORT_WORD_RE.test((el.textContent || '').trim()),
+      (el) => !el.children.length && !el.classList.contains('agy-trigger-effort') && isHostEffortWord(el.textContent),
     );
   }
   function hasNativeModelEffortRow(menu: HTMLElement): boolean {
     const hasEffortGroup = Array.from(
       menu.querySelectorAll<HTMLElement>('[data-testid="model-selector-effort-group"]'),
-    ).some((el) => isOwnedByMenu(el, menu) && !el.closest('.agy-reasoning-control, .agy-reasoning-panel'));
+    ).some(
+      (el) =>
+        isOwnedByMenu(el, menu) &&
+        !el.closest(`.agy-reasoning-control, .agy-reasoning-panel, ${HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}`),
+    );
     if (hasEffortGroup) return true;
     for (const row of Array.from(
       menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="option"]'),
@@ -2508,12 +2511,17 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     if (!rows.length) return false;
     const trigger = findMenuTrigger(candidate);
     if (trigger) {
-      if (trigger.matches('[data-testid="agent-selector-submenu"]')) return false;
+      if (
+        trigger.matches('[data-testid="agent-selector-submenu"]') ||
+        isHostFooterAgentLabel(findFirstMenuLeafText(trigger)) ||
+        hasHostFooterAgentPrefix(rowOriginalText(trigger))
+      ) {
+        return false;
+      }
       if (trigger.matches('[data-testid="model-selector-orchestrator"]')) return true;
       if (
         trigger.matches('[role="menuitem"], [role="menuitemradio"]') &&
-        (isHostRoleMenuLabel(findFirstMenuLeafText(trigger)) ||
-          ROLE_SUBMENU_PREFIX_RE.test(rowOriginalText(trigger).trim()))
+        (isHostRoleMenuLabel(findFirstMenuLeafText(trigger)) || hasHostRoleSubmenuPrefix(rowOriginalText(trigger)))
       ) {
         return true;
       }
@@ -4281,7 +4289,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       const found = resolveCustomModelByLabel(text, uniqueByLabel, enabledModels);
       if (!found) continue;
       const trailing = leafNodes.slice(i + 1);
-      const hasTrailingEffort = trailing.some((el) => NATIVE_EFFORT_WORD_RE.test(triggerOriginalText(el).trim()));
+      const hasTrailingEffort = trailing.some((el) => isHostEffortWord(triggerOriginalText(el)));
       if (hasTrailingEffort) return false;
       targetHost = candidate;
       matched = found;
@@ -4357,7 +4365,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       const hasNativeEffort = Array.from(trigger.querySelectorAll<HTMLElement>('.opacity-70')).some(
         (el) =>
           !el.classList.contains('agy-trigger-effort') &&
-          (labelHost.contains(el) || NATIVE_EFFORT_WORD_RE.test(triggerOriginalText(el).trim())),
+          (labelHost.contains(el) || isHostEffortWord(triggerOriginalText(el))),
       );
       if (hasNativeEffort) {
         existingEffort?.remove();

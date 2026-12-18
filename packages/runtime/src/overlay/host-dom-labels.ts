@@ -9,9 +9,14 @@ export type HostLabelKind =
   | 'orchestratorModel'
   | 'executorModel'
   | 'viewUsage'
+  | 'manageApiKey'
   | 'thinkingEffort'
   | 'modelUsage'
-  | 'model';
+  | 'model'
+  | 'mainAgent'
+  | 'subagent'
+  | 'effortWord'
+  | 'badgeNew';
 
 const HOST_LABEL_MAP = new Map<HostLabelKind, readonly string[]>([
   [
@@ -103,6 +108,7 @@ const HOST_LABEL_MAP = new Map<HostLabelKind, readonly string[]>([
     [
       'refresh quota',
       'refresh quota and credit data',
+      'refresh quota and credits data',
       'refresh plan and quota',
       'làm mới quota',
       'làm mới dữ liệu quota và credit',
@@ -192,6 +198,27 @@ const HOST_LABEL_MAP = new Map<HostLabelKind, readonly string[]>([
     ],
   ],
   [
+    'manageApiKey',
+    [
+      'manage api key',
+      'api-schlüssel verwalten',
+      'gestionar clave de api',
+      "gérer la clé d'api",
+      'kelola kunci api',
+      'gestisci chiave api',
+      'api キーの管理',
+      'api 키 관리',
+      'gerenciar chave de api',
+      'управление ключом api',
+      'จัดการคีย์ api',
+      'api anahtarını yönet',
+      'quản lý khoá api',
+      'quản lý khóa api',
+      '管理 api 密钥',
+      '管理 api 金鑰',
+    ],
+  ],
+  [
     'thinkingEffort',
     [
       'thinking effort',
@@ -232,7 +259,168 @@ const HOST_LABEL_MAP = new Map<HostLabelKind, readonly string[]>([
     ],
   ],
   ['model', ['model', 'mô hình', 'modell', 'modelo', 'modèle', 'modello', 'モデル', '모델', 'модель', 'โมเดล', '模型']],
+  [
+    'mainAgent',
+    [
+      'main agent',
+      'hauptagent',
+      'agente principal',
+      'agent principal',
+      'agen utama',
+      'agente principale',
+      'メイン エージェント',
+      '메인 에이전트',
+      'основной агент',
+      'agent หลัก',
+      'ana ajan',
+      'tác nhân chính',
+      '主智能体',
+      '主要代理',
+    ],
+  ],
+  [
+    'subagent',
+    [
+      'subagent',
+      'sub-ki-agent',
+      'subagente',
+      'sous-agent',
+      'sub-agen',
+      'サブエージェント',
+      '하위 에이전트',
+      'субагент',
+      'agent ย่อย',
+      'alt ajan',
+      'tác nhân phụ',
+      '子智能体',
+      '子代理',
+      '子代理程式',
+    ],
+  ],
+  [
+    'effortWord',
+    [
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'extra high',
+      'extra',
+      'xhigh',
+      'max',
+      'ultra',
+      'off',
+      'none',
+      'niedrig',
+      'mittel',
+      'hoch',
+      'maximal',
+      'bajo',
+      'medio',
+      'alto',
+      'máximo',
+      'faible',
+      'moyen',
+      'élevé',
+      'très élevé',
+      'rendah',
+      'sedang',
+      'tinggi',
+      'ekstra',
+      'maks',
+      'basso',
+      '低',
+      '中',
+      '高',
+      '超高',
+      '最大',
+      '낮음',
+      '보통',
+      '높음',
+      '매우 높음',
+      '최대',
+      'baixo',
+      'médio',
+      'низкий',
+      'средний',
+      'высокий',
+      'сверхвысокий',
+      'макс.',
+      'ต่ำ',
+      'ปานกลาง',
+      'สูง',
+      'สูงพิเศษ',
+      'สูงสุด',
+      'düşük',
+      'orta',
+      'yüksek',
+      'maks.',
+      'thấp',
+      'trung bình',
+      'cao',
+      'rất cao',
+      'tối đa',
+      '极高',
+      '最高',
+      '特高',
+    ],
+  ],
+  [
+    'badgeNew',
+    [
+      'new',
+      'neu',
+      'nuevo',
+      'nouveau',
+      'baru',
+      'novità',
+      '新着',
+      '신규',
+      'novo',
+      'новинка',
+      'ใหม่',
+      'yeni',
+      'mới',
+      '新',
+      '全新',
+    ],
+  ],
 ]);
+
+const EFFORT_WORD_SET = new Set<string>(HOST_LABEL_MAP.get('effortWord') ?? []);
+const MAX_EFFORT_WORD_TOKENS = Math.max(1, ...Array.from(EFFORT_WORD_SET, (word) => word.split(' ').length));
+const EXTRA_BADGE_WORD_SET = new Set<string>(['beta', 'preview', 'pro', 'free']);
+const NON_ALPHABETIC_BADGE_SET = new Set<string>(['新着', '신규', 'ใหม่', '新', '全新']);
+const ROLE_MENU_BASE_ALIASES = ['orchestrator', 'executor'] as const;
+const FOOTER_AGENT_ALIASES: readonly string[] = [
+  ...(HOST_LABEL_MAP.get('mainAgent') ?? []),
+  ...(HOST_LABEL_MAP.get('subagent') ?? []),
+];
+const ROLE_MENU_ALIASES: readonly string[] = [...ROLE_MENU_BASE_ALIASES, ...FOOTER_AGENT_ALIASES];
+const CASELESS_SCRIPT_CHAR_RE =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
+const CASELESS_SCRIPT_END_RE =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]$/u;
+const PREFIX_BOUNDARY_CHARS = new Set([' ', ':', '：', ',', '、', '-', '–', '—', '(', '（']);
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const NEW_BADGE_LATIN_RE = new RegExp(
+  `(?:^|[^\\p{L}\\p{N}])(?:${(HOST_LABEL_MAP.get('badgeNew') ?? [])
+    .filter((word) => !NON_ALPHABETIC_BADGE_SET.has(word))
+    .map(escapeRegExp)
+    .join('|')})(?:$|[^\\p{L}\\p{N}])`,
+  'iu',
+);
+
+const NEW_BADGE_ISOLATED_RE = new RegExp(
+  `(?:^|[\\s([{\\u3008-\\u3011（【·•\\-–—,:：/])(?:${Array.from(NON_ALPHABETIC_BADGE_SET)
+    .map(escapeRegExp)
+    .join('|')})(?:$|[\\s)\\]}\\u3008-\\u3011）】·•\\-–—,:：/])`,
+  'u',
+);
 
 const BYOK_INACTIVE_PATTERN =
   /(?:^|[^\p{L}\p{N}])(?:inactive|inaktiv|inactiv[aeo]|inactif|inattiv[ao]|inativ[ao]|nonaktif|nicht\s+aktiv|no\s+activ[ao]|non\s+acti[fv][ae]?|non\s+attiv[ao]|não\s+ativ[ao]|tidak\s+aktif|(?:etkin|aktif)\s+değil|devre\s+dışı|неактив\p{L}*|не\s+актив\p{L}*)(?:$|[^\p{L}\p{N}])|(?:không|chưa|ngừng)(?:\s+(?:còn|được|thể))?\s+(?:hoạt động|kích hoạt)|(?:無効|非アクティブ|비활성|미활성|활성화되지|ไม่(?:ได้)?ใช้งาน|ปิดใช้งาน|未启用|未啟用|已停用|停用|未使用|不可用|无可用|無可用|非使用中)/iu;
@@ -297,4 +485,93 @@ export function isHostByokBadgeActive(text: string | null | undefined): boolean 
   if (!normalized) return false;
   if (BYOK_INACTIVE_PATTERN.test(normalized)) return false;
   return BYOK_ACTIVE_BADGE_PATTERN.test(normalized);
+}
+
+export function isHostEffortWord(text: string | null | undefined): boolean {
+  const normalized = normalizeHostLabel(text);
+  return Boolean(normalized && EFFORT_WORD_SET.has(normalized));
+}
+
+export function stripTrailingHostEffort(text: string | null | undefined): string {
+  if (typeof text !== 'string') return '';
+  const cleaned = text
+    .normalize('NFC')
+    .replace(/\u00a0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  if (EFFORT_WORD_SET.has(normalizeHostLabel(cleaned))) return cleaned;
+  const parts = cleaned.split(' ');
+  if (parts.length < 2) return cleaned;
+  const maxWords = Math.min(MAX_EFFORT_WORD_TOKENS, parts.length - 1);
+  for (let count = maxWords; count >= 1; count--) {
+    const tail = parts.slice(parts.length - count).join(' ');
+    if (EFFORT_WORD_SET.has(normalizeHostLabel(tail))) {
+      return parts
+        .slice(0, parts.length - count)
+        .join(' ')
+        .trim();
+    }
+  }
+  return cleaned;
+}
+
+export function isHostBadgeWord(text: string | null | undefined): boolean {
+  const normalized = normalizeHostLabel(text);
+  if (!normalized) return false;
+  return matchesHostLabel('badgeNew', normalized) || EXTRA_BADGE_WORD_SET.has(normalized);
+}
+
+export function containsHostNewBadgeWord(text: string | null | undefined): boolean {
+  const normalized = normalizeHostLabel(text);
+  if (!normalized) return false;
+  return NEW_BADGE_LATIN_RE.test(normalized) || NEW_BADGE_ISOLATED_RE.test(normalized);
+}
+
+export function isHostActionMenuLabel(text: string | null | undefined): boolean {
+  return matchesHostLabel('viewUsage', text) || matchesHostLabel('manageApiKey', text);
+}
+
+export function isHostFooterAgentLabel(text: string | null | undefined): boolean {
+  return matchesHostLabel('mainAgent', text) || matchesHostLabel('subagent', text);
+}
+
+export function isHostRoleMenuLabel(text: string | null | undefined): boolean {
+  const normalized = normalizeHostLabel(text);
+  if (!normalized) return false;
+  return ROLE_MENU_ALIASES.includes(normalized);
+}
+
+export function isHostNonModelMenuLabel(text: string | null | undefined): boolean {
+  return isHostRoleMenuLabel(text) || isHostActionMenuLabel(text);
+}
+
+function hasRoleAliasPrefix(text: string | null | undefined, aliases: readonly string[]): boolean {
+  if (typeof text !== 'string') return false;
+  const cleaned = text
+    .normalize('NFC')
+    .replace(/\u00a0/g, ' ')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return false;
+  const normalized = normalizeHostLabel(cleaned);
+  for (const alias of aliases) {
+    if (normalized === alias) return true;
+    if (!normalized.startsWith(alias)) continue;
+    const nextChar = cleaned.charAt(alias.length);
+    if (!nextChar) return true;
+    if (PREFIX_BOUNDARY_CHARS.has(nextChar)) return true;
+    if (/[\p{Lu}\p{Nd}]/u.test(nextChar) || CASELESS_SCRIPT_CHAR_RE.test(nextChar)) return true;
+    if (CASELESS_SCRIPT_END_RE.test(alias)) return true;
+  }
+  return false;
+}
+
+export function hasHostFooterAgentPrefix(text: string | null | undefined): boolean {
+  return hasRoleAliasPrefix(text, FOOTER_AGENT_ALIASES);
+}
+
+export function hasHostRoleSubmenuPrefix(text: string | null | undefined): boolean {
+  return hasRoleAliasPrefix(text, ROLE_MENU_ALIASES);
 }

@@ -39,6 +39,20 @@ function findInstallMetadata(): { dataDir: string; meta: Record<string, unknown>
   return null;
 }
 
+export function pathsReferToSameDirectory(
+  left: string,
+  right: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  if (!left.trim() || !right.trim()) return false;
+  const pathImpl = platform === 'win32' ? path.win32 : path.posix;
+  const normalizedLeft = pathImpl.resolve(left);
+  const normalizedRight = pathImpl.resolve(right);
+  return platform === 'win32'
+    ? normalizedLeft.toLowerCase() === normalizedRight.toLowerCase()
+    : normalizedLeft === normalizedRight;
+}
+
 function readArchiveFingerprint(resourcesPath: string): { size: number; mtimeMs: number } | null {
   try {
     const stat = fs.statSync(path.join(resourcesPath, 'app.asar'));
@@ -80,7 +94,7 @@ export async function scheduleCustgravUpBeforeInstall(options: {
   const resourcesPath = typeof process.resourcesPath === 'string' ? path.resolve(process.resourcesPath) : '';
   const metaResources = typeof meta.resources === 'string' ? path.resolve(meta.resources) : '';
   if (!repoRoot || !resourcesPath) return false;
-  if (metaResources && metaResources !== resourcesPath) return false;
+  if (metaResources && !pathsReferToSameDirectory(metaResources, resourcesPath)) return false;
   if (!fs.existsSync(path.join(repoRoot, 'packages', 'cli', 'bin.mjs'))) return false;
   const archiveFingerprint = readArchiveFingerprint(resourcesPath);
   if (!archiveFingerprint) return false;

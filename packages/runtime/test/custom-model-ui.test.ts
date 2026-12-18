@@ -9843,4 +9843,143 @@ describe('CustGrav locale full-surface coverage and state preservation', () => {
     expect(isHostByokBadgeActive('ETKİN DEĞİL')).toBe(false);
     expect(isHostByokBadgeActive('Changes take effect after relaunching Antigravity.')).toBe(false);
   });
+
+  it('supports Antigravity 2.41.3 plural refreshQuota, excludes 2.41.3 picker controls, and samples localized effort/New icons', async () => {
+    const customEffortModel = {
+      name: 'models/custom-alpha',
+      displayName: 'Custom Alpha',
+      provider: 'openai',
+      apiFormat: 'openai',
+      apiUrl: 'http://127.0.0.1:4000/v1',
+      apiKey: '********',
+      externalModelName: 'gpt-5',
+      enabled: true,
+      reasoningEffort: 'high',
+      supportedReasoningEfforts: ['low', 'medium', 'high'],
+    };
+
+    let enRefreshClicks = 0;
+    const f = await fixture(
+      '<button id="vi-native-trigger" type="button" data-testid="model-selector-trigger" data-model-label="Custom Alpha">' +
+        '<span class="whitespace-nowrap">Custom Alpha</span>' +
+        '<span class="opacity-70">Rất cao</span>' +
+        '</button>' +
+        '<div role="dialog" aria-label="Settings">' +
+        '<section id="en2413-settings"><h2>Models &amp; Usage</h2>' +
+        '<button id="en2413-refresh" type="button" aria-label="Refresh quota and credits data" title="Refresh quota and credits data"></button>' +
+        '</section></div>',
+      [customEffortModel],
+      'http://127.0.0.1:54321/c/conv-en-2413',
+    );
+
+    // Localized native effort span (.opacity-70 "Rất cao") on composer trigger must suppress duplicate custom effort badge
+    expect(f.document.getElementById('vi-native-trigger')?.querySelector('.agy-trigger-effort')).toBeNull();
+
+    f.document.getElementById('en2413-refresh')!.addEventListener('click', () => {
+      enRefreshClicks++;
+    });
+
+    const primaryMenu = f.document.createElement('div');
+    primaryMenu.setAttribute('role', 'menu');
+    primaryMenu.setAttribute('data-state', 'open');
+    primaryMenu.innerHTML =
+      '<div id="header-2413"><span>Model</span>' +
+      '<button id="ctrl-header-refresh" type="button" data-testid="model-selector-header-refresh">Custom Alpha</button></div>' +
+      '<button id="ctrl-refresh" type="button" data-testid="model-selector-refresh">Custom Alpha</button>' +
+      '<button id="ctrl-mode-back" type="button" data-testid="model-selector-mode-back">Custom Alpha</button>' +
+      '<div id="ctrl-mode-row" role="menuitemradio" data-testid="model-selector-mode-row">Custom Alpha</div>' +
+      '<button id="ctrl-mode-pill" type="button" data-testid="model-selector-mode-pill">Custom Alpha</button>' +
+      '<div data-testid="model-selector-picker-effort-box">' +
+      '<button id="ctrl-effort-pill" type="button" data-testid="model-selector-picker-effort-pill">Custom Alpha</button>' +
+      '</div>' +
+      '<div id="vi-role-row" role="menuitem" aria-haspopup="menu" aria-controls="vi-agent-submenu" style="padding:18px"><span>Tác nhân chính</span><span>Mặc định</span></div>' +
+      '<div id="orch-composite-row" role="menuitem" aria-haspopup="menu" data-testid="model-selector-orchestrator"><span>Orchestrator</span><span style="opacity:0.2;font-size:19px">Custom Alpha</span></div>' +
+      '<div id="locked-popup-row" role="menuitem" aria-haspopup="menu" data-testid="model-selector-plan-locked-item"><span>Locked Ultra</span><span style="opacity:0.3;font-size:17px">High</span></div>' +
+      '<div id="vi-effort-row" role="menuitem" aria-haspopup="menu">' +
+      '<span>Gemini 4 Neon</span>' +
+      '<span style="opacity:0.65;font-size:11px">Rất cao</span>' +
+      '</div>' +
+      '<div id="ja-new-badge"><span>新着</span><svg viewBox="0 0 24 24"><path d="M12 2L2 22h20z"></path></svg></div>' +
+      '<div id="real-custom-2413" role="menuitem" data-testid="model-selector-custom-item" data-model="models/custom-alpha"><span>Custom Alpha</span></div>' +
+      '<div id="ctrl-manage-api-key" role="menuitem" data-testid="model-selector-manage-api-key">Custom Alpha</div>' +
+      '<div id="ctrl-manage-api-key-text" role="menuitem">Quản lý khoá API</div>' +
+      '<div data-testid="model-selector-plan-locked-group">' +
+      '<div id="ctrl-plan-locked" role="menuitem" data-testid="model-selector-plan-locked-item" data-model-label="Custom Alpha">Custom Alpha</div>' +
+      '</div>' +
+      '<div id="ctrl-plan-footer" role="menuitem" data-testid="model-selector-plan-footer">Custom Alpha</div>' +
+      '<div role="menuitem" aria-haspopup="menu" data-testid="model-selector-view-usage">View usage</div>';
+    f.document.body.append(primaryMenu);
+
+    await vi.waitFor(() => {
+      expect(f.document.getElementById('real-custom-2413')?.querySelector('.agy-reasoning-control')).toBeTruthy();
+      expect(f.document.getElementById('real-custom-2413')?.querySelector('.agy-custom-model-icon')).toBeTruthy();
+    });
+
+    for (const controlId of [
+      'ctrl-header-refresh',
+      'ctrl-refresh',
+      'ctrl-mode-back',
+      'ctrl-mode-row',
+      'ctrl-mode-pill',
+      'ctrl-effort-pill',
+      'ctrl-manage-api-key',
+      'ctrl-manage-api-key-text',
+      'ctrl-plan-locked',
+      'ctrl-plan-footer',
+    ]) {
+      const control = f.document.getElementById(controlId)!;
+      expect(control.querySelector('.agy-reasoning-control')).toBeNull();
+      expect(control.querySelector('.agy-custom-model-icon')).toBeNull();
+    }
+
+    // End-to-end localized sampling inside preload: skipped vi-role-row & locked-popup-row, sampled opacity/fontSize from vi-effort-row ("Rất cao"), and cloned Japanese 新着 info SVG
+    const customEffortValue = f.document.querySelector<HTMLElement>('#real-custom-2413 .agy-reasoning-value')!;
+    expect(customEffortValue.style.opacity).toBe('0.65');
+    expect(customEffortValue.style.fontSize).toBe('11px');
+    const customRowTrigger = f.document.querySelector<HTMLElement>('#real-custom-2413 .agy-reasoning-trigger')!;
+    customRowTrigger.click();
+    const reasoningPanel = await vi.waitFor(() => {
+      const panel = f.document.querySelector<HTMLElement>('.agy-reasoning-panel');
+      if (!panel) throw new Error('Reasoning panel did not open');
+      return panel;
+    });
+    expect(reasoningPanel.querySelector('.agy-reasoning-info svg path')?.getAttribute('d')).toBe('M12 2L2 22h20z');
+    // sampleNativeMenuTokens must skip composite Vietnamese Main Agent row (padding:18px)
+    expect(reasoningPanel.querySelector<HTMLElement>('.agy-reasoning-option')?.style.paddingTop).not.toBe('18px');
+
+    // Localized Agent submenu triggered by composite "Tác nhân chính" without agent-selector-submenu testid must NOT be decorated as a secondary model menu
+    const viAgentSubmenu = f.document.createElement('div');
+    viAgentSubmenu.id = 'vi-agent-submenu';
+    viAgentSubmenu.setAttribute('role', 'menu');
+    viAgentSubmenu.setAttribute('aria-labelledby', 'vi-role-row');
+    viAgentSubmenu.setAttribute('data-open', '');
+    viAgentSubmenu.setAttribute('data-nested', '');
+    viAgentSubmenu.innerHTML = '<div id="vi-agent-item" role="menuitem"><span>Custom Alpha</span></div>';
+    f.document.body.append(viAgentSubmenu);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(viAgentSubmenu.querySelector('.agy-reasoning-control')).toBeNull();
+
+    // Typing an unmatched search query must hide real model rows, NEVER 2.41.3 non-model controls
+    const searchInput = primaryMenu.querySelector<HTMLInputElement>('.agy-model-search-input')!;
+    searchInput.value = 'zzzz-no-match';
+    searchInput.dispatchEvent(new f.dom.window.Event('input', { bubbles: true }));
+    expect(f.document.getElementById('real-custom-2413')!.style.display).toBe('none');
+    for (const controlId of [
+      'ctrl-header-refresh',
+      'ctrl-refresh',
+      'ctrl-mode-back',
+      'ctrl-mode-row',
+      'ctrl-mode-pill',
+      'ctrl-effort-pill',
+      'ctrl-manage-api-key',
+      'ctrl-manage-api-key-text',
+      'ctrl-plan-locked',
+      'ctrl-plan-footer',
+    ]) {
+      expect(f.document.getElementById(controlId)!.style.display).not.toBe('none');
+    }
+
+    await f.click('Disable', f.document.getElementById('agy-custom-models-content')!);
+    expect(enRefreshClicks).toBe(1);
+  });
 });

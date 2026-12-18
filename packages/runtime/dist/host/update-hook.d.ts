@@ -4,6 +4,7 @@ interface HostAppLike {
 interface HostAutoUpdaterLike {
     installerPath?: string | null;
 }
+export declare function pathsReferToSameDirectory(left: string, right: string, platform?: NodeJS.Platform): boolean;
 export declare function scheduleCustgravUpBeforeInstall(options: {
     app: HostAppLike;
     autoUpdater?: HostAutoUpdaterLike;

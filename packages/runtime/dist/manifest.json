@@ -211,7 +211,7 @@
     },
     {
       "path": "host/ipc-bridge.js",
-      "sha256": "af8a065c66f8127dcd4036c3beb0b6e4c03699603b4154e3cf2fd0396c84eed3"
+      "sha256": "0e30cce0875a6c10513477544f27e1fed1d5d81934ae007ff17c54efbe05ec92"
     },
     {
       "path": "host/loopback-service.js",
@@ -219,7 +219,7 @@
     },
     {
       "path": "host/update-hook.js",
-      "sha256": "c153dc58a6b24f9d5d60db5a952baeec8248a8d3f1132aaadd09f25f97a77d49"
+      "sha256": "e86e6c50e0fbb19b5fbc86fad8cc2b3208d54f47e6ea7cfc213f8cf820b7a17e"
     },
     {
       "path": "kernel/capabilities.js",
@@ -279,7 +279,7 @@
     },
     {
       "path": "overlay.js",
-      "sha256": "f44bd9ccb9c1d712290f33d0255125485778d27ccf11e0a6201cec930345b1de"
+      "sha256": "f4376cb53721f65dd2efeeb4b1e1a6f6fc5e2959f5e6152bde36f8a460116eed"
     },
     {
       "path": "vault/crypto-store.js",

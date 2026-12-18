@@ -28,7 +28,6 @@ import {
   createPickerGroupIconWrap,
   element,
   getPickerGroupSwatchGradient,
-  isHostRoleMenuLabel,
   normalizePickerGroupColor,
   normalizePickerGroupIcon,
   openModal,
@@ -39,7 +38,7 @@ import {
   writePickerGroupsCache,
 } from './theme-and-dom';
 import { UiError, type UiText, bindUiAttribute, formatUiMessage, message, setUiElementText } from './i18n';
-import { matchesHostLabel } from './host-dom-labels';
+import { isHostNonModelMenuLabel } from './host-dom-labels';
 import type { UiMessageKey } from './ui-messages';
 
 const MAX_PICKER_GROUPS = 40;
@@ -331,7 +330,7 @@ export async function openPickerGroupsModal(state: PreloadState, options?: OpenP
     const nativeNames = new Map<string, string>();
     const addNativeName = (raw: string) => {
       const clean = raw.replace(/\s+/g, ' ').trim();
-      if (!clean || isHostRoleMenuLabel(clean) || matchesHostLabel('viewUsage', clean)) return;
+      if (!clean || isHostNonModelMenuLabel(clean)) return;
       const lower = clean.toLowerCase();
       if (!nativeNames.has(lower)) nativeNames.set(lower, clean);
     };
@@ -880,7 +879,7 @@ export async function openPickerGroupsModal(state: PreloadState, options?: OpenP
     const handleAddNative = () => {
       if (loading || !loadSucceeded) return;
       const clean = addNativeInput.value.replace(/\s+/g, ' ').trim();
-      if (!clean || isHostRoleMenuLabel(clean) || matchesHostLabel('viewUsage', clean)) return;
+      if (!clean || isHostNonModelMenuLabel(clean)) return;
       const lower = clean.toLowerCase();
       const existingNative =
         memoizedCatalog.find((opt) => opt.kind === 'builtin' && opt.displayName.toLowerCase() === lower)?.displayName ||

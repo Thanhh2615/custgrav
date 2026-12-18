@@ -27,7 +27,19 @@ import {
   UI_PREFS_KEY,
   formatErrorMessage,
 } from './types';
-import { matchesHostLabel, matchesHostLabelPrefix } from './host-dom-labels';
+import {
+  containsHostNewBadgeWord,
+  hasHostFooterAgentPrefix,
+  hasHostRoleSubmenuPrefix,
+  isHostActionMenuLabel,
+  isHostEffortWord,
+  isHostFooterAgentLabel,
+  isHostNonModelMenuLabel,
+  isHostRoleMenuLabel,
+  matchesHostLabel,
+  matchesHostLabelPrefix,
+} from './host-dom-labels';
+export { isHostRoleMenuLabel };
 import {
   UiError,
   UiText,
@@ -839,6 +851,15 @@ export function isNativeMenuRowSelected(row: HTMLElement): boolean {
   );
   return trailingIconSpans.length >= 2;
 }
+export const HOST_EXCLUDED_PICKER_CONTROL_SELECTOR =
+  '[data-testid="model-selector-view-usage"], [data-testid="model-selector-header-refresh"], ' +
+  '[data-testid="model-selector-refresh"], [data-testid="model-selector-add-custom-model"], ' +
+  '[data-testid="model-selector-edit-custom-model"], [data-testid="model-selector-manage-api-key"], ' +
+  '[data-testid="model-selector-plan-locked-group"], [data-testid="model-selector-plan-locked-item"], ' +
+  '[data-testid="model-selector-plan-footer"], [data-testid="model-selector-mode-back"], ' +
+  '[data-testid="model-selector-mode-row"], [data-testid="model-selector-mode-pill"], ' +
+  '[data-testid="model-selector-picker-effort-box"], [data-testid="model-selector-picker-effort-pill"]';
+
 export function isOwnedByMenu(node: Element, menu: HTMLElement): boolean {
   return node !== menu && node.closest('[role="menu"], [role="listbox"]') === menu;
 }
@@ -846,17 +867,29 @@ export function findNativeEffortRow(menu: HTMLElement, requireUnselected = false
   const effortGroupRows = Array.from(menu.querySelectorAll<HTMLElement>('[data-testid="model-selector-effort-group"]'))
     .map((el) => el.closest<HTMLElement>('[role="menuitem"], [role="menuitemradio"]'))
     .filter((row): row is HTMLElement =>
-      Boolean(row && isOwnedByMenu(row, menu) && !row.closest('.agy-reasoning-control, .agy-reasoning-panel')),
+      Boolean(
+        row &&
+        isOwnedByMenu(row, menu) &&
+        !row.closest(`.agy-reasoning-control, .agy-reasoning-panel, ${HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}`),
+      ),
     );
   const unselectedGroupRow = effortGroupRows.find((row) => !isNativeMenuRowSelected(row));
   if (unselectedGroupRow) return unselectedGroupRow;
   const popupRows = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]')).filter(
-    (node) =>
-      isOwnedByMenu(node, menu) &&
-      !node.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel') &&
-      node.getAttribute('aria-haspopup') === 'menu' &&
-      !/^(?:Main\s+Agent|Orchestrator)$/i.test(rowOriginalText(node).trim()) &&
-      !matchesHostLabel('viewUsage', rowOriginalText(node)),
+    (node) => {
+      if (
+        !isOwnedByMenu(node, menu) ||
+        node.matches('[data-testid="model-selector-orchestrator"], [data-testid="agent-selector-submenu"]') ||
+        node.closest(
+          `.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, ${HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}`,
+        ) ||
+        node.getAttribute('aria-haspopup') !== 'menu'
+      ) {
+        return false;
+      }
+      const text = rowOriginalText(node);
+      return !isHostNonModelMenuLabel(text) && !hasHostRoleSubmenuPrefix(text);
+    },
   );
   const unselectedPopupRow = popupRows.find((row) => !isNativeMenuRowSelected(row));
   if (unselectedPopupRow) return unselectedPopupRow;
@@ -912,13 +945,18 @@ export function createCheckIcon(menu: HTMLElement): SVGSVGElement {
     menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]'),
   ).find((node) => {
     if (!isOwnedByMenu(node, menu)) return false;
-    if (node.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel'))
+    if (
+      node.closest(
+        `.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, ${HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}`,
+      )
+    )
       return false;
+    if (node.matches('[data-testid="agent-selector-submenu"]')) return false;
     if (node.querySelector('.agy-reasoning-control')) return false;
     const hasPopup = node.getAttribute('aria-haspopup');
     if (hasPopup && hasPopup !== 'false') return false;
-    const text = rowOriginalText(node).trim();
-    if (/^Main\s+Agent$/i.test(text) || matchesHostLabel('viewUsage', text)) return false;
+    const text = rowOriginalText(node);
+    if (isHostFooterAgentLabel(text) || hasHostFooterAgentPrefix(text) || isHostActionMenuLabel(text)) return false;
     return Boolean(
       node.querySelector(':scope > .ml-auto.shrink-0 svg') || node.querySelector(':scope > svg:last-child'),
     );
@@ -1022,7 +1060,7 @@ export function sampleNativeMutedEffortStyle(menu: HTMLElement): NativeEffortSty
   const nativeSubRow = findNativeEffortRow(menu);
   if (!nativeSubRow) return {};
   const effortSpan = Array.from(nativeSubRow.querySelectorAll<HTMLElement>('span, div')).find(
-    (el) => !el.children.length && NATIVE_EFFORT_WORD_RE.test(el.textContent?.trim() || ''),
+    (el) => !el.children.length && isHostEffortWord(el.textContent),
   );
   if (!effortSpan) return {};
   const computed = window.getComputedStyle(effortSpan);
@@ -1088,12 +1126,20 @@ export function sampleNativeMenuTokens(menu: HTMLElement, headerEl: HTMLElement 
   const tokens: NativeMenuTokens = {};
   const menuStyle = window.getComputedStyle(menu);
   const allRows = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]')).filter(
-    (node) =>
-      isOwnedByMenu(node, menu) &&
-      !node.closest('.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel') &&
-      !node.querySelector('.agy-reasoning-control') &&
-      !/^Main\s+Agent$/i.test(rowOriginalText(node).trim()) &&
-      !matchesHostLabel('viewUsage', rowOriginalText(node)),
+    (node) => {
+      if (
+        !isOwnedByMenu(node, menu) ||
+        node.matches('[data-testid="agent-selector-submenu"]') ||
+        node.closest(
+          `.agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, ${HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}`,
+        ) ||
+        node.querySelector('.agy-reasoning-control')
+      ) {
+        return false;
+      }
+      const text = rowOriginalText(node);
+      return !isHostFooterAgentLabel(text) && !hasHostFooterAgentPrefix(text) && !isHostActionMenuLabel(text);
+    },
   );
   const unselectedRow =
     findNativeEffortRow(menu, true) ||
@@ -1144,7 +1190,7 @@ export function createInfoIcon(menu: HTMLElement): SVGSVGElement {
     (svg) =>
       isOwnedByMenu(svg, menu) &&
       !svg.closest(
-        '.agy-custom-model-icon, .agy-group-row-icon, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, [data-testid="model-selector-header-refresh"], [data-testid="model-selector-view-usage"], [data-testid="model-selector-add-custom-model"], [data-testid="model-selector-edit-custom-model"], [data-testid="model-selector-icon"], [data-icon]',
+        `.agy-custom-model-icon, .agy-group-row-icon, .agy-picker-settings-btn, .agy-reasoning-control, .agy-reasoning-panel, .agy-picker-group-row, .agy-picker-group-panel, ${HOST_EXCLUDED_PICKER_CONTROL_SELECTOR}, [data-testid="model-selector-icon"], [data-icon]`,
       ),
   );
   const nativeEffortInfo = allSvgs.find((svg) => Boolean(svg.closest('[data-testid="model-selector-effort-info"]')));
@@ -1153,7 +1199,7 @@ export function createInfoIcon(menu: HTMLElement): SVGSVGElement {
     allSvgs.find((svg) => {
       if (svg.closest('[data-tooltip-id]')) return true;
       const parent = svg.parentElement;
-      return Boolean(parent && /\bNew\b|(?:^|[\s(])Mới(?=$|[\s)])/i.test(parent.textContent || ''));
+      return Boolean(parent && containsHostNewBadgeWord(parent.textContent));
     });
   const nativeCircleSvg = nativeBadgeInfo || allSvgs.find((svg) => Boolean(svg.querySelector('circle')));
   const cloned = nativeCircleSvg ? cloneNativeSvg(nativeCircleSvg) : null;
@@ -1349,13 +1395,6 @@ export function recordPickerGroupLastUsed(groupId: string, canonicalMemberKey: s
     /* ignore localStorage quota/privacy errors */
   }
 }
-const HOST_ROLE_MENU_LABEL_RE = /^(?:Orchestrator|Executor|Main\s+Agent|Subagent)$/i;
-
-export function isHostRoleMenuLabel(raw: string | null | undefined): boolean {
-  const clean = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
-  return Boolean(clean && HOST_ROLE_MENU_LABEL_RE.test(clean));
-}
-
 export function readKnownNativeModels(): string[] {
   const merged: string[] = [...DEFAULT_KNOWN_NATIVE_MODELS];
   const seen = new Set(merged.map((item) => item.toLowerCase()));
@@ -1367,7 +1406,7 @@ export function readKnownNativeModels(): string[] {
         for (const item of parsed) {
           if (typeof item !== 'string') continue;
           const clean = item.replace(/\s+/g, ' ').trim();
-          if (!clean || clean.length > 120 || isHostRoleMenuLabel(clean) || matchesHostLabel('viewUsage', clean)) {
+          if (!clean || clean.length > 120 || isHostNonModelMenuLabel(clean)) {
             continue;
           }
           const key = clean.toLowerCase();
@@ -1389,7 +1428,7 @@ export function recordKnownNativeModels(labels: Iterable<string>): void {
   let changed = false;
   for (const raw of labels) {
     const clean = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
-    if (!clean || clean.length > 120 || isHostRoleMenuLabel(clean) || matchesHostLabel('viewUsage', clean)) {
+    if (!clean || clean.length > 120 || isHostNonModelMenuLabel(clean)) {
       continue;
     }
     const key = clean.toLowerCase();
