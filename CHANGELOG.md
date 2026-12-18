@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.3.3] — 2026-12-18
+
+### Fixed
+- **Antigravity Desktop 2.41.3 Overlay & 15-Locale Compatibility (`host-dom-labels.ts`, `theme-and-dom.ts`, `picker-observer.ts`, `picker-groups-menu.ts`, `picker-groups-modal.ts`):**
+  - Added the 2.41.3 plural English `refreshQuota` label (`"Refresh quota and credits data"`) so `findRefreshButton` no longer misclassifies Desktop as Standalone on English hosts.
+  - Added shared `HOST_EXCLUDED_PICKER_CONTROL_SELECTOR` excluding Antigravity 2.41.3 non-model picker controls (`model-selector-manage-api-key`, `model-selector-plan-locked-group`, `model-selector-plan-locked-item`, `model-selector-plan-footer`, `model-selector-refresh`, `model-selector-mode-back`, `model-selector-mode-row`, `model-selector-mode-pill`, `model-selector-picker-effort-box`, `model-selector-picker-effort-pill`) from `menuItemRows`, row eligibility, effort detection, and token/icon sampling.
+  - Replaced English-only effort, `New` badge, `Main Agent`/`Subagent`, and `Manage API Key` matchers with 15-locale helpers (`de`, `en`, `es`, `fr`, `id`, `it`, `ja`, `ko`, `pt-BR`, `ru`, `th`, `tr`, `vi`, `zh-CN`, `zh-TW`), including Thai/caseless-script and unspaced DOM span prefixes plus localized Agent Selector submenu guards.
+- **Windows Post-Update Hook & ARM64 Installer Compatibility (`update-hook.ts`, `ipc-bridge.ts`):**
+  - Made `resourcesPath` comparison in `scheduleCustgravUpBeforeInstall` case-insensitive on Windows (`Programs\antigravity` vs `Programs\Antigravity`) while preserving POSIX case sensitivity and rejecting blank paths.
+  - Added `Antigravity-arm64.exe` to default `installerProcessNames` alongside `Antigravity-x64.exe`.
+
 ## [2.3.2] — 2026-12-17
 
 ### Changed
