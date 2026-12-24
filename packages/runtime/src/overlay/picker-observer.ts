@@ -193,10 +193,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       if (node.children.length !== 0) return false;
       const text = node.textContent?.trim() || '';
       if (!text) return false;
-      return (
-        (matchesHostLabel('modelsUsage', text) || matchesHostLabel('mcpServers', text)) &&
-        isSettingsContent(node)
-      );
+      return (matchesHostLabel('modelsUsage', text) || matchesHostLabel('mcpServers', text)) && isSettingsContent(node);
     };
     const heading =
       Array.from(root.querySelectorAll<HTMLElement>('h1,h2,h3,h4,[role="heading"]')).find(isVisibleSettingsHeading) ||

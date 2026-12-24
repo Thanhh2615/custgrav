@@ -12605,8 +12605,7 @@ function createPickerObserver(state) {
             const text = node.textContent?.trim() || '';
             if (!text)
                 return false;
-            return (((0, host_dom_labels_1.matchesHostLabel)('modelsUsage', text) || (0, host_dom_labels_1.matchesHostLabel)('mcpServers', text)) &&
-                (0, theme_and_dom_1.isSettingsContent)(node));
+            return ((0, host_dom_labels_1.matchesHostLabel)('modelsUsage', text) || (0, host_dom_labels_1.matchesHostLabel)('mcpServers', text)) && (0, theme_and_dom_1.isSettingsContent)(node);
         };
         const heading = Array.from(root.querySelectorAll('h1,h2,h3,h4,[role="heading"]')).find(isVisibleSettingsHeading) ||
             Array.from(root.querySelectorAll('div,span')).find(isVisibleLegacyLeaf);
