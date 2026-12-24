@@ -686,6 +686,87 @@ describe('custom model settings in the preserved vendor preload', () => {
     expect(f.document.querySelectorAll('#agy-custom-models-section')).toHaveLength(1);
   });
 
+  it.each(['Models', 'Mô hình'])(
+    'mounts custom models under the split Antigravity 2.43.0 %s heading and ignores hidden Usage controls',
+    async (heading) => {
+      const f = await fixture(
+        `<div class="settings-modal-container" role="dialog" aria-label="Settings">` +
+          `<aside><button type="button" data-testid="settings-nav-item-General">General</button>` +
+          `<button type="button" data-testid="settings-nav-item-Models">${heading}</button></aside>` +
+          `<div id="usage-screen" style="display: none"><div><h2>Usage</h2>` +
+          `<button type="button" aria-label="Refresh quota and credits data"></button>` +
+          `<button type="button" aria-label="Refresh plan and quota"></button></div></div>` +
+          `<div class="w-full bg-transparent h-full overflow-y-auto">` +
+          `<div id="models-screen-content" class="p-6 flex flex-col gap-4">` +
+          `<div><h2>${heading}</h2></div>` +
+          `<div><h3>Model Selection</h3></div>` +
+          `<div><h3>Orchestrator Settings</h3></div>` +
+          `<div><h3>API Keys</h3></div>` +
+          `</div></div></div>`,
+        [model],
+        'http://127.0.0.1:54321/c/conversation?settingsOpen=true&settingsScreen=Models',
+      );
+      expect(f.document.querySelector('#models-screen-content > #agy-custom-models-section')).toBeTruthy();
+      expect(f.document.querySelector('#usage-screen #agy-custom-models-section')).toBeNull();
+      expect(f.document.querySelector('aside #agy-custom-models-section')).toBeNull();
+      expect(f.document.querySelectorAll('#agy-custom-models-section')).toHaveLength(1);
+    },
+  );
+
+  it('ignores generic Model labels inside the Settings sidebar and screen content', async () => {
+    const f = await fixture(
+      '<div class="settings-modal-container" role="dialog" aria-label="Settings">' +
+        '<aside><button type="button" data-testid="settings-nav-item-Models"><span>Models</span></button></aside>' +
+        '<main id="general-screen" class="overflow-y-auto"><div><h2>General</h2></div>' +
+        '<div><span>Model</span></div><div><span>Mô hình</span></div><div><span>Model Selection</span></div></main>' +
+        '</div>',
+      [model],
+      'http://127.0.0.1:54321/c/conversation?settingsOpen=true&settingsScreen=General',
+    );
+    expect(f.document.querySelector('#agy-custom-models-section')).toBeNull();
+  });
+
+  it('removes the panel when the split 2.43.0 Models heading disappears', async () => {
+    const f = await fixture(
+      '<div class="settings-modal-container" role="dialog" aria-label="Settings">' +
+        '<div class="w-full bg-transparent h-full overflow-y-auto"><div id="models-screen-content" class="p-6">' +
+        '<div><h2>Mô hình</h2></div></div></div></div>',
+      [model],
+      'http://127.0.0.1:54321/c/conversation?settingsOpen=true&settingsScreen=Models',
+    );
+    expect(f.document.querySelector('#models-screen-content > #agy-custom-models-section')).toBeTruthy();
+    f.document.querySelector('#models-screen-content h2')!.textContent = 'Mức sử dụng';
+    await vi.waitFor(() => expect(f.document.querySelector('#agy-custom-models-section')).toBeNull());
+  });
+
+  it('uses Desktop apply guidance on the split 2.43.0 Models screen without a visible refresh button', async () => {
+    const f = await fixture(
+      '<div class="settings-modal-container" role="dialog" aria-label="Settings">' +
+        '<div class="w-full bg-transparent h-full overflow-y-auto"><div id="models-screen-content" class="p-6">' +
+        '<div><h2>Mô hình</h2></div></div></div></div>',
+      [model],
+      'http://127.0.0.1:54321/c/conversation?settingsOpen=true&settingsScreen=Models',
+    );
+    expect(f.document.querySelector('#models-screen-content > #agy-custom-models-section')).toBeTruthy();
+    await f.click('Disable group');
+    const notice = f.document.getElementById('agy-apply-notice')!;
+    expect(notice.hidden).toBe(false);
+    expect(notice.dataset.scope).toBe('new-session');
+    expect(notice.textContent).toContain(
+      'Start a new session or restart Antigravity for updated model metadata to appear.',
+    );
+    expect(notice.textContent).not.toContain('Reload the local proxy or open a new session for updated models to appear.');
+    await f.click('Enable group');
+    await f.click('Executor', f.document.querySelector('[data-model-name]')!);
+    expect(notice.dataset.scope).toBe('restart-required');
+    expect(notice.textContent).toContain(
+      'Restart Antigravity or start a new session for role or compaction changes to take effect.',
+    );
+    expect(notice.textContent).not.toContain(
+      'Reload the local proxy so catalog, role, and compaction changes take effect.',
+    );
+  });
+
   it('reinjects after the settings pane is replaced at the same URL and ignores unrelated panes', async () => {
     const f = await fixture(
       '<section id="settings"><h2>MCP Servers</h2><div><div><button>Refresh</button></div></div></section>',
@@ -9981,5 +10062,118 @@ describe('CustGrav locale full-surface coverage and state preservation', () => {
 
     await f.click('Disable', f.document.getElementById('agy-custom-models-content')!);
     expect(enRefreshClicks).toBe(1);
+  });
+
+  it('supports Antigravity 2.42.0 16-locale labels, mounted picker panel layout, and Polish settings', async () => {
+    const customEffortModel = {
+      name: 'models/custom-alpha',
+      displayName: 'Custom Alpha',
+      provider: 'openai',
+      apiFormat: 'openai',
+      apiUrl: 'http://127.0.0.1:4000/v1',
+      apiKey: '********',
+      externalModelName: 'gpt-5',
+      enabled: true,
+      reasoningEffort: 'high',
+      supportedReasoningEfforts: ['low', 'medium', 'high'],
+    };
+
+    let refreshClicks = 0;
+    const f = await fixture(
+      '<button id="pl-native-trigger" type="button" data-testid="model-selector-trigger" data-model-label="Custom Alpha">' +
+        '<span class="whitespace-nowrap">Custom Alpha</span>' +
+        '<span class="opacity-70">Bardzo wysoki</span>' +
+        '</button>' +
+        '<div role="dialog" aria-label="Ustawienia">' +
+        '<section id="pl-settings"><h2>Modele i wykorzystanie</h2>' +
+        '<button id="pl-refresh" type="button" aria-label="Odśwież pakiet i przydział" title="Odśwież pakiet i przydział"></button>' +
+        '<div><div><span>Model Orkiestratora</span></div><button id="pl-orch" type="button" aria-haspopup="menu"><span>Custom Alpha</span></button></div>' +
+        '<div><div><span>Model wykonawcy</span></div><button id="pl-exec" type="button" aria-haspopup="listbox"><span>Custom Alpha</span></button></div>' +
+        '</section></div>',
+      [customEffortModel],
+      'http://127.0.0.1:54321/c/conv-pl-242',
+      ({ dom }) => {
+        dom.window.document.documentElement.lang = 'pl';
+      },
+    );
+
+    expect(f.document.getElementById('pl-native-trigger')?.querySelector('.agy-trigger-effort')).toBeNull();
+    await vi.waitFor(() => {
+      expect(f.document.getElementById('pl-settings')?.querySelector('#agy-custom-models-section')).toBeTruthy();
+      expect(f.document.getElementById('pl-orch')?.querySelector('.agy-custom-model-icon')).toBeTruthy();
+      expect(f.document.getElementById('pl-exec')?.querySelector('.agy-custom-model-icon')).toBeTruthy();
+    });
+
+    f.document.getElementById('pl-refresh')!.addEventListener('click', () => {
+      refreshClicks++;
+    });
+
+    const primaryMenu = f.document.createElement('div');
+    primaryMenu.id = 'menu-242';
+    primaryMenu.setAttribute('role', 'menu');
+    primaryMenu.setAttribute('data-state', 'open');
+    primaryMenu.innerHTML =
+      '<div data-testid="model-selector-panel">' +
+      '<div data-testid="model-selector-scroll-container">' +
+      '<div id="header-242" data-testid="model-selector-header">' +
+      '<span>Model</span>' +
+      '<button id="ctrl-header-refresh" type="button" data-testid="model-selector-header-refresh" aria-label="Odśwież pakiet i przydział">Custom Alpha</button>' +
+      '</div>' +
+      '<div id="rows-242">' +
+      '<button id="ctrl-add-custom" type="button" data-testid="model-selector-add-custom-model">Custom Alpha</button>' +
+      '<button id="ctrl-edit-custom" type="button" data-testid="model-selector-edit-custom-model" data-model-label="Custom Alpha">Custom Alpha</button>' +
+      '<button id="ctrl-refresh" type="button" data-testid="model-selector-refresh">Custom Alpha</button>' +
+      '<div id="pl-row-242" role="menuitem" aria-haspopup="menu">' +
+      '<span data-testid="model-selector-icon" data-icon="" aria-hidden="true" style="width:14px;height:14px"></span>' +
+      '<span data-testid="model-selector-row-label"><span data-testid="model-selector-row-label-text">Gemini 5 Test</span><span data-testid="model-selector-new-dot" aria-hidden="true"></span><span>Nowość</span></span>' +
+      '<span style="opacity:0.65;font-size:11px">Bardzo wysoki</span>' +
+      '</div>' +
+      '<div id="real-custom-242" role="menuitem" data-testid="model-selector-custom-item" data-model="models/custom-alpha">' +
+      '<span data-testid="model-selector-row-label"><span data-testid="model-selector-row-label-text">Custom Alpha</span></span>' +
+      '</div>' +
+      '<div id="ctrl-manage-api-key" role="menuitem" data-testid="model-selector-manage-api-key">Zarządzaj kluczem API</div>' +
+      '<div data-testid="model-selector-plan-locked-group"><div id="ctrl-plan-locked" role="menuitem" data-testid="model-selector-plan-locked-item" data-model-label="Custom Alpha">Custom Alpha</div></div>' +
+      '<div id="ctrl-plan-footer" role="menuitem" data-testid="model-selector-plan-footer">Custom Alpha</div>' +
+      '<div id="ctrl-view-usage" role="menuitem" aria-haspopup="menu" data-testid="model-selector-view-usage">Zobacz wykorzystanie</div>' +
+      '</div>' +
+      '<div data-testid="model-selector-new-dot" aria-hidden="true"></div>' +
+      '</div></div>';
+    f.document.body.append(primaryMenu);
+
+    await vi.waitFor(() => {
+      expect(primaryMenu.querySelector('.agy-model-search-input')).toBeTruthy();
+      expect(f.document.getElementById('real-custom-242')?.querySelector('.agy-reasoning-control')).toBeTruthy();
+      expect(f.document.getElementById('real-custom-242')?.querySelector('.agy-custom-model-icon')).toBeTruthy();
+    });
+    expect(f.document.getElementById('header-242')?.contains(primaryMenu.querySelector('.agy-model-search-input'))).toBe(
+      false,
+    );
+
+    const excludedControlIds = [
+      'ctrl-header-refresh',
+      'ctrl-add-custom',
+      'ctrl-edit-custom',
+      'ctrl-refresh',
+      'ctrl-manage-api-key',
+      'ctrl-plan-locked',
+      'ctrl-plan-footer',
+      'ctrl-view-usage',
+    ];
+    for (const controlId of excludedControlIds) {
+      const control = f.document.getElementById(controlId)!;
+      expect(control.querySelector('.agy-reasoning-control')).toBeNull();
+      expect(control.querySelector('.agy-custom-model-icon')).toBeNull();
+    }
+
+    const searchInput = primaryMenu.querySelector<HTMLInputElement>('.agy-model-search-input')!;
+    searchInput.value = 'zzzz-no-match';
+    searchInput.dispatchEvent(new f.dom.window.Event('input', { bubbles: true }));
+    expect(f.document.getElementById('real-custom-242')!.style.display).toBe('none');
+    for (const controlId of excludedControlIds) {
+      expect(f.document.getElementById(controlId)!.style.display).not.toBe('none');
+    }
+
+    await f.click('Disable', f.document.getElementById('agy-custom-models-content')!);
+    expect(refreshClicks).toBe(1);
   });
 });

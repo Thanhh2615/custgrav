@@ -2034,6 +2034,40 @@ describe('Picker Model Groups — Management Modal & Add/Edit Model Integration 
     expect(f2.window.location.pathname + f2.window.location.search).toBe('/c/chat-2');
   });
 
+  it.each(['Models', 'Mô hình'])(
+    'clicks a localized %s Models nav label when the settings-nav-item-Models test id is absent',
+    async (label) => {
+      const f = await createPickerFixture({
+        html: `
+          <div id="primary-model-menu" role="menu" data-open="" data-state="open">
+            <div data-testid="model-selector-header" class="flex items-center justify-between gap-2 text-sm px-2 pb-1">
+              <span>Model</span>
+              <button type="button" data-testid="model-selector-header-refresh" aria-label="Refresh">R</button>
+            </div>
+            <div role="menuitem"><span>Codex 5.4</span></div>
+            <div role="menuitem" aria-haspopup="menu" data-testid="model-selector-view-usage">View Usage</div>
+          </div>
+          <div id="open-settings" class="settings-modal-container">
+            <h2>General</h2>
+            <button id="localized-models-nav" type="button">${label}</button>
+          </div>
+        `,
+        beforeLoad: (dom) => {
+          dom.window.history.replaceState({}, '', '/c/chat-models-nav');
+        },
+      });
+      const clicked = vi.fn();
+      f.document.getElementById('localized-models-nav')!.addEventListener('click', clicked);
+      const settingsBtn = await vi.waitFor(() => {
+        const btn = f.document.querySelector<HTMLButtonElement>('#primary-model-menu .agy-picker-settings-btn');
+        if (!btn) throw new Error('Quick Model Settings button not mounted');
+        return btn;
+      });
+      settingsBtn.click();
+      await vi.waitFor(() => expect(clicked).toHaveBeenCalledTimes(1));
+    },
+  );
+
   it('hardens settings fallback against chat links, supports keyboard Enter/Space & live EN/VI on settings button, updates summary on cascading effort/immediate click, and sanitizes corrupted last-used storage', async () => {
     const f = await createPickerFixture({
       html: `
@@ -2920,6 +2954,104 @@ describe('Picker Model Groups — Management Modal & Add/Edit Model Integration 
     expect(storedKnown).not.toContain('Upgrade Ultra');
     expect(storedKnown).not.toContain('Tác nhân chính');
     expect(storedKnown).not.toContain('Tác nhân phụ');
+  });
+
+  it('supports Antigravity 2.42.0 16-locale picker labels, new-badge variants, and mounted panel layout', async () => {
+    const html = `
+      <button id="composer-trigger-242" type="button" data-testid="model-selector-trigger" aria-expanded="true" aria-controls="menu-242">
+        <span>Gemini 5 Test</span>
+      </button>
+      <div id="menu-242" role="menu" data-open="" data-state="open">
+        <div data-testid="model-selector-panel">
+          <div data-testid="model-selector-scroll-container">
+            <div id="menu-242-header" data-testid="model-selector-header" class="flex items-center justify-between gap-2 text-sm px-2 pb-1">
+              <span>Model</span>
+              <button data-testid="model-selector-header-refresh" type="button" aria-label="Odśwież pakiet i przydział">R</button>
+            </div>
+            <div id="rows-242" class="flex flex-col gap-px">
+              <div id="pl-native-242" role="menuitem" aria-haspopup="menu" class="flex items-center gap-1.5">
+                <img data-icon="" data-testid="model-selector-icon" width="14" height="14" />
+                <span data-testid="model-selector-row-label">
+                  <span data-testid="model-selector-row-label-text">Gemini 5 Test</span>
+                  <span data-testid="model-selector-new-dot" aria-hidden="true"></span>
+                  <span>Nowość</span>
+                </span>
+                <span class="opacity-70">Bardzo wysoki</span>
+              </div>
+              <div id="ja-native-242" role="menuitem" aria-haspopup="menu" class="flex items-center gap-1.5">
+                <img data-icon="" data-testid="model-selector-icon" width="14" height="14" />
+                <span data-testid="model-selector-row-label">
+                  <span data-testid="model-selector-row-label-text">Gemini Zero</span>
+                  <span>新機能</span>
+                </span>
+                <span class="opacity-70">なし</span>
+              </div>
+              <div id="custom-242-codex" role="menuitem" data-model="models/codex-5-4" class="flex items-center gap-1.5">
+                <span data-testid="model-selector-row-label"><span data-testid="model-selector-row-label-text">Codex 5.4</span></span>
+              </div>
+              <div id="manage-api-key-242" role="menuitem" data-testid="model-selector-manage-api-key">Zarządzaj kluczem API</div>
+            </div>
+          </div>
+        </div>
+        <div role="menuitem" aria-haspopup="menu" data-testid="model-selector-view-usage">Zobacz wykorzystanie</div>
+      </div>
+    `;
+
+    const f = await createPickerFixture({
+      html,
+      language: 'en',
+      groupsConfig: {
+        schemaVersion: 1,
+        groups: [
+          {
+            id: 'grp-242',
+            name: 'Grupa 2.42',
+            icon: 'star',
+            members: ['native:Gemini 5 Test', 'native:Gemini Zero', 'custom:models/codex-5-4'],
+          },
+        ],
+      },
+    });
+
+    const menu = f.document.getElementById('menu-242')!;
+    const groupRow = await vi.waitFor(() => {
+      const el = menu.querySelector<HTMLElement>('.agy-picker-group-row[data-agy-picker-group-id="grp-242"]');
+      if (!el) throw new Error('2.42 group row not mounted');
+      return el;
+    });
+
+    expect(menu.querySelector('.agy-model-search-input')).toBeTruthy();
+    expect(f.document.getElementById('menu-242-header')).toBeTruthy();
+    expect(f.document.getElementById('pl-native-242')!.style.display).toBe('none');
+    expect(f.document.getElementById('ja-native-242')!.style.display).toBe('none');
+    expect(f.document.getElementById('custom-242-codex')!.style.display).toBe('none');
+    expect(f.document.getElementById('manage-api-key-242')!.style.display).not.toBe('none');
+    expect(menu.querySelector('[data-testid="model-selector-view-usage"]')!.style.display).not.toBe('none');
+
+    groupRow.click();
+    const flyout = await vi.waitFor(() => {
+      const panel = f.document.querySelector<HTMLElement>(
+        '.agy-picker-group-panel[data-agy-picker-group-id="grp-242"]',
+      );
+      if (!panel) throw new Error('2.42 flyout did not open');
+      return panel;
+    });
+    const plMember = flyout.querySelector<HTMLElement>(
+      '.agy-picker-group-member[data-agy-member-key="native:Gemini 5 Test"]',
+    );
+    const jaMember = flyout.querySelector<HTMLElement>(
+      '.agy-picker-group-member[data-agy-member-key="native:Gemini Zero"]',
+    );
+    expect(plMember?.querySelector('.agy-group-member-effort')?.textContent).toBe('Bardzo wysoki');
+    expect(jaMember?.querySelector('.agy-group-member-effort')?.textContent).toBe('なし');
+
+    const storedKnown = JSON.parse(f.window.localStorage.getItem('agy-known-native-models-v1') || '[]') as string[];
+    expect(storedKnown).not.toContain('Nowość');
+    expect(storedKnown).not.toContain('Bardzo wysoki');
+    expect(storedKnown).not.toContain('新機能');
+    expect(storedKnown).not.toContain('なし');
+    expect(storedKnown).not.toContain('Zarządzaj kluczem API');
+    expect(storedKnown).not.toContain('Zobacz wykorzystanie');
   });
 });
 

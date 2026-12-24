@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- **Antigravity 2.42.0 16-Locale Overlay Compatibility (`host-dom-labels.ts`):**
+  - Added Polish (`pl`) translations across settings, model/usage, MCP, orchestrator/executor model, refresh, API-key, view-usage, effort, Main Agent/Subagent, and New badge matchers.
+  - Added localized 2.42.0 `Refresh models` and `Refresh plan and quota` labels (including the picker header refresh aria-label), localized `None` effort words, and 2.42.0 `New` badge variants (`Nowość`, `Nowa`, `新機能`, `新規作成`, `新功能`, `新建`, `新增`, `새로 만들기`, `Nuova`, `Создать`).
+- **Antigravity 2.43.0 Split Models Settings Compatibility (`host-dom-labels.ts`, `picker-observer.ts`):**
+  - Added a dedicated 16-locale `models` host-label kind (`Models`/`Mô hình`/`Modele`/etc.) for the split `Models` Settings screen introduced in Antigravity 2.43.0 so `findSettingsMount()` remounts `#agy-custom-models-section` under the visible Models content instead of returning `null`.
+  - Updated `clickModelsSettingsNav()` fallback to recognize localized singular `Models` tab labels when the `settings-nav-item-Models` test id is unavailable, while preserving legacy `Models & Usage`/MCP matching and ignoring hidden Usage screen refresh controls.
+
 ## [2.3.3] — 2026-12-18
 
 ### Fixed

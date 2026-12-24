@@ -220,7 +220,7 @@ function formatErrorMessage(error, fallback = '') {
 }
   },
   './host-dom-labels': function (exports, module) {
-/** Host-side Antigravity DOM label normalization and 15-locale recognition (Antigravity 2.41.1+). */
+/** Host-side Antigravity DOM label normalization and 16-locale recognition (Antigravity 2.42.0+). */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.normalizeHostLabel = normalizeHostLabel;
 exports.matchesHostLabel = matchesHostLabel;
@@ -251,6 +251,7 @@ const HOST_LABEL_MAP = new Map([
             '設定',
             '설정',
             'configurações',
+            'ustawienia',
             'настройки',
             'การตั้งค่า',
             'ayarlar',
@@ -273,11 +274,36 @@ const HOST_LABEL_MAP = new Map([
             'モデルと使用量',
             '모델 및 사용량',
             'modelos e uso',
+            'modele i wykorzystanie',
             'модели и использование',
             'โมเดลและการใช้งาน',
             'modeller ve kullanım',
             '模型与用量',
             '模型與用量',
+        ],
+    ],
+    [
+        'models',
+        [
+            'models',
+            'model',
+            'mô hình',
+            'modelle',
+            'modell',
+            'modelos',
+            'modelo',
+            'modèles',
+            'modèle',
+            'modelli',
+            'modello',
+            'モデル',
+            '모델',
+            'modele',
+            'модели',
+            'модель',
+            'โมเดล',
+            'modeller',
+            '模型',
         ],
     ],
     [
@@ -293,6 +319,7 @@ const HOST_LABEL_MAP = new Map([
             'mcp サーバー',
             'mcp 서버',
             'servidores mcp',
+            'serwery mcp',
             'mcp-серверы',
             'เซิร์ฟเวอร์ mcp',
             'mcp sunucuları',
@@ -306,20 +333,36 @@ const HOST_LABEL_MAP = new Map([
             'refresh',
             'refresh models',
             'làm mới',
+            'làm mới mô hình',
             'aktualisieren',
+            'modelle aktualisieren',
             'actualizar',
+            'actualizar modelos',
             'actualiser',
+            'actualiser les modèles',
             'segarkan',
+            'segarkan model',
             'perbarui',
             'aggiorna',
+            'aggiorna i modelli',
             '更新',
+            'モデルを更新',
             '새로고침',
+            '모델 새로고침',
             'atualizar',
+            'atualizar modelos',
+            'odśwież',
+            'odśwież modele',
             'обновить',
+            'обновить модели',
             'รีเฟรช',
+            'รีเฟรชโมเดล',
             'yenile',
+            'modelleri yenile',
             '刷新',
+            '刷新模型',
             '重新整理',
+            '重新整理模型',
         ],
     ],
     [
@@ -332,19 +375,36 @@ const HOST_LABEL_MAP = new Map([
             'làm mới quota',
             'làm mới dữ liệu quota và credit',
             'làm mới dữ liệu hạn mức và tín dụng',
+            'làm mới gói và hạn mức',
             'daten zu kontingent und credits aktualisieren',
+            'tarif und kontingent aktualisieren',
             'actualizar datos de cuota y créditos',
+            'actualizar plan y cuota',
             'actualiser les données de quota et de crédits',
+            'actualiser le forfait et le quota',
             'segarkan data kuota dan kredit',
+            'segarkan paket dan kuota',
             'aggiorna i dati su quota e crediti',
+            'aggiorna piano e quota',
             '割り当てとクレジットのデータを更新',
+            'プランと割り当てを更新',
             '할당량 및 크레딧 데이터 새로고침',
+            '요금제 및 할당량 새로고침',
             'atualizar dados de cota e créditos',
+            'atualizar plano e cota',
+            'odśwież dane o przydziale i kredytach',
+            'odśwież pakiet i przydział',
             'обновить данные о квоте и ии-бонусах',
+            'обновить тариф и квоту',
             'รีเฟรชข้อมูลโควต้าและเครดิต',
+            'รีเฟรชแพ็กเกจและโควต้า',
             'kota ve kredi verilerini yenile',
+            'planı ve kotayı yenile',
             '刷新配额和 ai 点数数据',
+            '刷新方案和配额',
             '重新整理配額和點數資料',
+            '重新整理方案與配額',
+            '重新整理方案和配額',
         ],
     ],
     [
@@ -364,6 +424,7 @@ const HOST_LABEL_MAP = new Map([
             '오케스트레이터 모델',
             'orchestrator 모델',
             'modelo orquestrador',
+            'model orkiestratora',
             'модель-оркестратор',
             'โมเดล orchestrator',
             'orkestratör modeli',
@@ -390,6 +451,7 @@ const HOST_LABEL_MAP = new Map([
             '실행기 모델',
             'executor 모델',
             'modelo executor',
+            'model wykonawcy',
             'модель-исполнитель',
             'โมเดล executor',
             'yürütücü modeli',
@@ -410,6 +472,7 @@ const HOST_LABEL_MAP = new Map([
             'visualizza utilizzo',
             '使用量を表示',
             '사용량 보기',
+            'zobacz wykorzystanie',
             'посмотреть использование',
             'ดูการใช้งาน',
             'kullanımı görüntüle',
@@ -428,6 +491,7 @@ const HOST_LABEL_MAP = new Map([
             'api キーの管理',
             'api 키 관리',
             'gerenciar chave de api',
+            'zarządzaj kluczem api',
             'управление ключом api',
             'จัดการคีย์ api',
             'api anahtarını yönet',
@@ -451,6 +515,7 @@ const HOST_LABEL_MAP = new Map([
             '思考レベル',
             '사고 수준',
             'esforço de raciocínio',
+            'nakład rozumowania',
             'уровень рассуждений',
             'ระดับการคิด',
             'düşünme çabası',
@@ -471,6 +536,7 @@ const HOST_LABEL_MAP = new Map([
             'utilizzo',
             '使用量',
             '사용량',
+            'wykorzystanie',
             'использование',
             'การใช้งาน',
             'kullanım',
@@ -489,6 +555,7 @@ const HOST_LABEL_MAP = new Map([
             'agente principale',
             'メイン エージェント',
             '메인 에이전트',
+            'główny agent',
             'основной агент',
             'agent หลัก',
             'ana ajan',
@@ -507,6 +574,7 @@ const HOST_LABEL_MAP = new Map([
             'sub-agen',
             'サブエージェント',
             '하위 에이전트',
+            'podagent',
             'субагент',
             'agent ย่อย',
             'alt ajan',
@@ -534,54 +602,76 @@ const HOST_LABEL_MAP = new Map([
             'mittel',
             'hoch',
             'maximal',
+            'keine',
             'bajo',
             'medio',
             'alto',
             'máximo',
+            'ninguno',
             'faible',
             'moyen',
             'élevé',
             'très élevé',
+            'aucun',
+            'aucune',
             'rendah',
             'sedang',
             'tinggi',
             'ekstra',
             'maks',
+            'tidak ada',
             'basso',
+            'nessuno',
             '低',
             '中',
             '高',
             '超高',
             '最大',
+            'なし',
             '낮음',
             '보통',
             '높음',
             '매우 높음',
             '최대',
+            '없음',
             'baixo',
             'médio',
+            'nenhum',
+            'niski',
+            'średni',
+            'wysoki',
+            'bardzo wysoki',
+            'maksymalny',
+            'brak',
             'низкий',
             'средний',
             'высокий',
             'сверхвысокий',
             'макс.',
+            'нет',
             'ต่ำ',
             'ปานกลาง',
             'สูง',
             'สูงพิเศษ',
             'สูงสุด',
+            'ไม่มี',
             'düşük',
             'orta',
             'yüksek',
             'maks.',
+            'hiçbiri',
+            'yok',
             'thấp',
             'trung bình',
             'cao',
             'rất cao',
             'tối đa',
+            'không có',
             '极高',
             '最高',
             '特高',
+            '无',
+            '無',
         ],
     ],
     [
@@ -593,22 +683,44 @@ const HOST_LABEL_MAP = new Map([
             'nouveau',
             'baru',
             'novità',
+            'nuova',
             '新着',
+            '新機能',
+            '新規作成',
             '신규',
+            '새로 만들기',
             'novo',
+            'nowość',
+            'nowa',
             'новинка',
+            'создать',
             'ใหม่',
             'yeni',
             'mới',
             '新',
+            '新功能',
+            '新建',
             '全新',
+            '新增',
         ],
     ],
 ]);
 const EFFORT_WORD_SET = new Set(HOST_LABEL_MAP.get('effortWord') ?? []);
 const MAX_EFFORT_WORD_TOKENS = Math.max(1, ...Array.from(EFFORT_WORD_SET, (word) => word.split(' ').length));
 const EXTRA_BADGE_WORD_SET = new Set(['beta', 'preview', 'pro', 'free']);
-const NON_ALPHABETIC_BADGE_SET = new Set(['新着', '신규', 'ใหม่', '新', '全新']);
+const NON_ALPHABETIC_BADGE_SET = new Set([
+    '新着',
+    '新機能',
+    '新規作成',
+    '新功能',
+    '新建',
+    '全新',
+    '新增',
+    '新',
+    '신규',
+    '새로 만들기',
+    'ใหม่',
+]);
 const ROLE_MENU_BASE_ALIASES = ['orchestrator', 'executor'];
 const FOOTER_AGENT_ALIASES = [
     ...(HOST_LABEL_MAP.get('mainAgent') ?? []),
@@ -12479,15 +12591,25 @@ function createPickerObserver(state) {
         if (!root)
             return null;
         const isVisibleSettingsHeading = (node) => {
+            const text = node.textContent?.trim() || '';
+            if (!text)
+                return false;
+            return (((0, host_dom_labels_1.matchesHostLabel)('modelsUsage', text) ||
+                (0, host_dom_labels_1.matchesHostLabel)('mcpServers', text) ||
+                (0, host_dom_labels_1.matchesHostLabel)('models', text)) &&
+                (0, theme_and_dom_1.isSettingsContent)(node));
+        };
+        const isVisibleLegacyLeaf = (node) => {
             if (node.children.length !== 0)
                 return false;
             const text = node.textContent?.trim() || '';
             if (!text)
                 return false;
-            return ((0, host_dom_labels_1.matchesHostLabel)('modelsUsage', text) || (0, host_dom_labels_1.matchesHostLabel)('mcpServers', text)) && (0, theme_and_dom_1.isSettingsContent)(node);
+            return (((0, host_dom_labels_1.matchesHostLabel)('modelsUsage', text) || (0, host_dom_labels_1.matchesHostLabel)('mcpServers', text)) &&
+                (0, theme_and_dom_1.isSettingsContent)(node));
         };
         const heading = Array.from(root.querySelectorAll('h1,h2,h3,h4,[role="heading"]')).find(isVisibleSettingsHeading) ||
-            Array.from(root.querySelectorAll('div,span')).find(isVisibleSettingsHeading);
+            Array.from(root.querySelectorAll('div,span')).find(isVisibleLegacyLeaf);
         if (heading) {
             const section = heading.closest('section');
             if (section && root.contains(section))
@@ -13384,9 +13506,7 @@ function createPickerObserver(state) {
             notice.replaceChildren();
             return;
         }
-        const section = document.getElementById('agy-custom-models-section');
-        const mount = section?.parentElement || findSettingsMount();
-        const isStandalone = Boolean(document.getElementById('connection-status')) || !mount || !(0, theme_and_dom_1.findRefreshButton)(mount);
+        const isStandalone = Boolean(document.getElementById('connection-status'));
         notice.dataset.scope = pending.scope;
         notice.hidden = false;
         const copy = (0, theme_and_dom_1.element)('div', 'agy-apply-notice-copy');
@@ -13772,7 +13892,8 @@ function createPickerObserver(state) {
             byTestId.click();
             return true;
         }
-        const navBtn = Array.from(root.querySelectorAll('button, [role="tab"], [role="menuitem"], a')).find((node) => isVisibleNav(node) && (0, host_dom_labels_1.matchesHostLabel)('modelsUsage', node.textContent));
+        const navBtn = Array.from(root.querySelectorAll('button, [role="tab"], [role="menuitem"], a')).find((node) => isVisibleNav(node) &&
+            ((0, host_dom_labels_1.matchesHostLabel)('modelsUsage', node.textContent) || (0, host_dom_labels_1.matchesHostLabel)('models', node.textContent)));
         if (navBtn) {
             navBtn.click();
             return true;

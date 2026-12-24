@@ -180,14 +180,27 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
     const root = findSettingsRoot();
     if (!root) return null;
     const isVisibleSettingsHeading = (node: HTMLElement): boolean => {
+      const text = node.textContent?.trim() || '';
+      if (!text) return false;
+      return (
+        (matchesHostLabel('modelsUsage', text) ||
+          matchesHostLabel('mcpServers', text) ||
+          matchesHostLabel('models', text)) &&
+        isSettingsContent(node)
+      );
+    };
+    const isVisibleLegacyLeaf = (node: HTMLElement): boolean => {
       if (node.children.length !== 0) return false;
       const text = node.textContent?.trim() || '';
       if (!text) return false;
-      return (matchesHostLabel('modelsUsage', text) || matchesHostLabel('mcpServers', text)) && isSettingsContent(node);
+      return (
+        (matchesHostLabel('modelsUsage', text) || matchesHostLabel('mcpServers', text)) &&
+        isSettingsContent(node)
+      );
     };
     const heading =
       Array.from(root.querySelectorAll<HTMLElement>('h1,h2,h3,h4,[role="heading"]')).find(isVisibleSettingsHeading) ||
-      Array.from(root.querySelectorAll<HTMLElement>('div,span')).find(isVisibleSettingsHeading);
+      Array.from(root.querySelectorAll<HTMLElement>('div,span')).find(isVisibleLegacyLeaf);
     if (heading) {
       const section = heading.closest('section');
       if (section && root.contains(section)) return section;
@@ -1181,9 +1194,7 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       notice.replaceChildren();
       return;
     }
-    const section = document.getElementById('agy-custom-models-section');
-    const mount = section?.parentElement || findSettingsMount();
-    const isStandalone = Boolean(document.getElementById('connection-status')) || !mount || !findRefreshButton(mount);
+    const isStandalone = Boolean(document.getElementById('connection-status'));
 
     notice.dataset.scope = pending.scope;
     notice.hidden = false;
@@ -1630,7 +1641,9 @@ export function createPickerObserver(state: PreloadState): PickerObserver {
       return true;
     }
     const navBtn = Array.from(root.querySelectorAll<HTMLElement>('button, [role="tab"], [role="menuitem"], a')).find(
-      (node) => isVisibleNav(node) && matchesHostLabel('modelsUsage', node.textContent),
+      (node) =>
+        isVisibleNav(node) &&
+        (matchesHostLabel('modelsUsage', node.textContent) || matchesHostLabel('models', node.textContent)),
     );
     if (navBtn) {
       navBtn.click();
