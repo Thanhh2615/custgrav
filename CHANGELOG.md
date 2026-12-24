@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.3.4] — 2026-12-24
+
+### Changed
+- fix(overlay): support Antigravity 2.42.0 and 2.43.0 models settings
+
 ### Fixed
 - **Antigravity 2.42.0 16-Locale Overlay Compatibility (`host-dom-labels.ts`):**
   - Added Polish (`pl`) translations across settings, model/usage, MCP, orchestrator/executor model, refresh, API-key, view-usage, effort, Main Agent/Subagent, and New badge matchers.
